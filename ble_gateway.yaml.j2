@@ -74,6 +74,13 @@ api:
         hex_data: string
       then:
         - lambda: 'id(tx).send_hex(hex_data);'
+    # 0x2A Mesh ADV 发射：供 HA esphome_xiaomi_mesh 集成识别为发射器
+    # 集成按服务名 send_mesh_pdu + 参数 pdu_hex 判断发射能力，这里转接到现有 ble_tx
+    - service: send_mesh_pdu
+      variables:
+        pdu_hex: string
+      then:
+        - lambda: 'id(tx).send_hex(pdu_hex);'
 
 external_components:
   - source:
