@@ -2,7 +2,7 @@ name: Build and Release
 
 on:
   push:
-    branches: [workbuuy]
+    branches: [adv-1]
   workflow_dispatch:
 
 permissions:
@@ -21,12 +21,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # 每块板子独立编译; board 传给 generate.py 只生成该板的 mesh_devices.h(src_addr 唯一)
           - config: ble_gateway.yaml
             label: nobtn
             device: ble-3
+            board: ble-3
           - config: ble_gateway_button.yaml
             label: btn
-            device: ble-3
+            device: ble-4
+            board: ble-4
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -41,8 +44,9 @@ jobs:
           pip install esphome pyyaml jinja2
 
       # 用仓库自带 secrets.yaml（无需创建步骤）
+      # 传 board 参数: 只生成该板的配置 + 该板唯一 src_addr 的 mesh_devices.h
       - name: Generate configuration
-        run: python generate.py
+        run: python generate.py ${{ matrix.board }}
 
       - name: Inject Build Timestamp
         run: |
@@ -104,16 +108,19 @@ jobs:
           tag_name: ${{ steps.version.outputs.tag }}
           name: "🚀 Gateway adv-1 ${{ steps.version.outputs.tag }}"
           body: |
-            ## 📦 ESPHome 双固件自动构建
+            ## 📦 ESPHome 多板固件自动构建
 
-            | 固件 | 设备 | 说明 |
-            |---|---|---|
-            | `ble-3-nobtn-*.bin` | ble-3 | 无按键版 (纯网关) |
-            | `ble-3-btn-*.bin` | ble-3 | 有按键版 (4键+蓝白LED) |
+            | 固件 | 设备名 | src_addr | 说明 |
+            |---|---|---|---|
+            | `ble-3-nobtn-*.bin` | ble-3 | 0x0100 | 无按键版 (客厅主网关) |
+            | `ble-4-btn-*.bin` | ble-4 | 0x0101 | 有按键版 (卧室, 4键+蓝白LED) |
 
-            > 文件名用 nobtn/btn 后缀区分版本，但设备名都是 `ble-3`，两者 OTA 固件可直接互刷升级。
+            > **多板可同时在线**: 每块板子设备名/src_addr 唯一，都走 HA 原生 API 接入，
+            > 蓝牙代理可多板同时在线覆盖不同区域，不会互相顶掉或抢订阅槽。
+            > 因为 name 不同，两块板的 OTA 固件**不能互刷**（各刷各的）。
 
-            两版均内置: 美的 HomLux BLE 控制 + 小米 Mesh 本地发射 (脱离 HA)
+            每版均内置: 美的 HomLux BLE 控制 + 小米 Mesh 本地发射 + 蓝牙代理
+            Mesh 密钥全板一致，HA 装原版 esphome-xiaomi-mesh 集成即可用，无需补丁。
 
             | 项目 | 信息 |
             |---|---|
