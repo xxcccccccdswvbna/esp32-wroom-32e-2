@@ -2,7 +2,7 @@ name: Build and Release
 
 on:
   push:
-    branches: [workbuuy]
+    branches: [adv-1]
   workflow_dispatch:
 
 permissions:
@@ -14,22 +14,46 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # ============ 阶段 1: 分别编译两套固件 ============
+  # ============ 阶段 0: 按 devices.yaml 的 board_count 动态生成构建清单 ============
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.manifest.outputs.matrix }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install pyyaml jinja2
+
+      - name: Generate build matrix and release notes
+        id: manifest
+        run: |
+          python generate.py --emit-matrix > matrix.json
+          python generate.py --emit-release-body > release_body.md
+          echo "matrix=$(cat matrix.json)" >> "$GITHUB_OUTPUT"
+          echo "=== board count ==="
+          python -c "import json; print(len(json.load(open('matrix.json'))['include']), 'boards')"
+          cat matrix.json
+
+      - name: Save release notes
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release_body.md
+
+  # ============ 阶段 1: 按清单分别编译每块板的固件 ============
   build:
+    needs: prepare
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          # 每块板子独立编译; board 传给 generate.py 只生成该板的 mesh_devices.h(src_addr 唯一)
-          - config: ble_gateway.yaml
-            label: nobtn
-            device: ble-3
-            board: ble-3
-          - config: ble_gateway_button.yaml
-            label: btn
-            device: ble-4
-            board: ble-4
+      matrix: ${{ fromJson(needs.prepare.outputs.matrix) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -70,8 +94,8 @@ jobs:
           mkdir -p out
           BUILD_DIR=".esphome/build/${{ matrix.device }}/.pioenvs/${{ matrix.device }}"
           TAG="${{ github.run_number }}"
-          OTA="${{ matrix.device }}-${{ matrix.label }}-r${TAG}.bin"
-          FACTORY="${{ matrix.device }}-${{ matrix.label }}-r${TAG}.factory.bin"
+          OTA="${{ matrix.label }}-r${TAG}.bin"
+          FACTORY="${{ matrix.label }}-r${TAG}.factory.bin"
           cp "${BUILD_DIR}/firmware.bin" "out/${OTA}"
           if [ -f "${BUILD_DIR}/firmware.factory.bin" ]; then
             cp "${BUILD_DIR}/firmware.factory.bin" "out/${FACTORY}"
@@ -86,48 +110,49 @@ jobs:
           name: firmware-${{ matrix.label }}
           path: out/
 
-  # ============ 阶段 2: 汇总两套固件，创建一个 Release ============
+  # ============ 阶段 2: 汇总全部固件，创建一个 Release ============
   release:
-    needs: build
+    needs: [prepare, build]
     runs-on: ubuntu-latest
     steps:
-      - name: Download all artifacts
+      - name: Download all firmware
         uses: actions/download-artifact@v4
         with:
           path: out
           merge-multiple: true
+          pattern: firmware-*
+
+      - name: Download release notes
+        uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: notes
 
       - name: Generate Version Tag
         id: version
         run: |
           echo "tag=v${{ github.run_number }}-$(date -u +'%Y.%m%d.%H%M')" >> "$GITHUB_OUTPUT"
 
+      - name: Assemble Release Body
+        run: |
+          cat notes/release_body.md > RELEASE_BODY.md
+          cat >> RELEASE_BODY.md <<'EOF'
+
+          | 项目 | 信息 |
+          |---|---|
+          | 分支 | `${{ github.ref_name }}` |
+          | Commit | `${{ github.sha }}` |
+          | 构建编号 | ${{ github.run_number }} |
+
+          > `.bin`：OTA 在线升级；`.factory.bin`：首次 USB/串口烧录
+          EOF
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: "🚀 Gateway adv-1 ${{ steps.version.outputs.tag }}"
-          body: |
-            ## 📦 ESPHome 多板固件自动构建
-
-            | 固件 | 设备名 | src_addr | 说明 |
-            |---|---|---|---|
-            | `ble-3-nobtn-*.bin` | ble-3 | 0x0100 | 无按键版 (客厅主网关) |
-            | `ble-4-btn-*.bin` | ble-4 | 0x0101 | 有按键版 (卧室, 4键+蓝白LED) |
-
-            > **多板可同时在线**: 每块板子设备名/src_addr 唯一，都走 HA 原生 API 接入，
-            > 蓝牙代理可多板同时在线覆盖不同区域，不会互相顶掉或抢订阅槽。
-            > 因为 name 不同，两块板的 OTA 固件**不能互刷**（各刷各的）。
-
-            每版均内置: 美的 HomLux BLE 控制 + 小米 Mesh 本地发射 + 蓝牙代理
-            Mesh 密钥全板一致，HA 装原版 esphome-xiaomi-mesh 集成即可用，无需补丁。
-
-            | 项目 | 信息 |
-            |---|---|
-            | 分支 | `${{ github.ref_name }}` |
-            | Commit | `${{ github.sha }}` |
-
-            > `.bin`：OTA 在线升级；`.factory.bin`：首次 USB/串口烧录
+          body_path: RELEASE_BODY.md
           draft: false
           prerelease: false
           generate_release_notes: true
