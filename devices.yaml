@@ -1,4 +1,10 @@
-# devices.yaml
+# =============================================================================
+# devices.yaml — 唯一需要手工维护的配置源
+#   generate.py 读取本文件，生成两套固件配置 + 两个头文件
+#   改完运行: python generate.py
+# =============================================================================
+
+# ---------- 美的 HomLux 房间 (主体功能) ----------
 devices:
   - id: ct
     name: "餐厅"
@@ -20,3 +26,45 @@ devices:
     mac: "99C984700000"
     light_topic: "kktlight002"
     fan_topic: "kktfan003"
+
+# ---------- 小米 SIG Mesh (本地发射，脱离 HA) ----------
+mesh:
+  # 从 HA 集成 .storage 提取的 Mesh 网络密钥 (32 位十六进制)
+  net_key: "3a7e625b27f644d6f803086b807f4edd"
+  app_key: "b342209d3e0ee3bcfeea1a43a83cee50"
+  # 控制器单播地址: 故意用 0x0100 而非 HA 的 0x0001，防止两套系统 seq 重放冲突
+  src_addr: "0x0100"
+  iv_index: 0
+  seq_start: 1000
+  # 可被本地控制的灯 (addr=单播地址; ele=元素数; proto=0 SIG通用/1 MIoT)
+  lights:
+    - {name: "灯-25", addr: 25, ele: 2, proto: 0}
+    - {name: "灯-5",  addr: 5,  ele: 1, proto: 0}
+    - {name: "灯-18", addr: 18, ele: 2, proto: 0}
+    - {name: "灯-1",  addr: 1,  ele: 1, proto: 0}
+    - {name: "灯-17", addr: 17, ele: 1, proto: 0}
+    - {name: "灯-22", addr: 22, ele: 1, proto: 0}
+    - {name: "灯-16", addr: 16, ele: 1, proto: 0}
+    - {name: "灯-10", addr: 10, ele: 2, proto: 0}
+    - {name: "灯-2",  addr: 2,  ele: 2, proto: 0}
+    - {name: "灯-8",  addr: 8,  ele: 2, proto: 0}
+    - {name: "灯-14", addr: 14, ele: 2, proto: 0}
+    - {name: "灯-12", addr: 12, ele: 2, proto: 0}
+    - {name: "灯-27", addr: 27, ele: 2, proto: 0}
+
+# ---------- 设备身份 (两套固件共用，OTA 可直接互刷升级) ----------
+device:
+  name: "ble-3"
+  friendly_name: "cct"
+
+# ---------- 两套固件变体 ----------
+# 一套模板 → 两个固件；同一个 device_name，仅按键/LED 不同，可互相 OTA 升级
+variants:
+  no_button:
+    output: ble_gateway.yaml
+    variant: "NO-BUTTON"
+    with_button: false
+  with_button:
+    output: ble_gateway_button.yaml
+    variant: "WITH-BUTTON"
+    with_button: true
