@@ -21,7 +21,7 @@ static constexpr int MESH_LIGHT_COUNT = sizeof(g_mesh_lights) / sizeof(g_mesh_li
 // 密钥与身份 (来自 HA 集成 .storage，与设备在同一 Mesh 网络)
 #define MESH_NET_KEY  "{{ mesh.net_key }}"
 #define MESH_APP_KEY  "{{ mesh.app_key }}"
-#define MESH_SRC_ADDR {{ mesh.src_addr }}   // 控制器单播地址 (独立于 HA 的 0x0001，避免重放冲突)
+#define MESH_SRC_ADDR {{ src_addr }}   // 本板控制器单播地址 (每板唯一, 独立于 HA 的 0x0001，避免重放冲突)
 #define MESH_IV_INDEX {{ mesh.iv_index }}
 #define MESH_SEQ_START {{ mesh.seq_start }}
 
