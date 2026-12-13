@@ -174,6 +174,19 @@ globals:
     type: int
     restore_value: no
     initial_value: '0'
+  # LED 状态机: 反馈颜色 0=灭/1=蓝/2=白/3=蓝白, 反馈截止毫秒, HA在线标志
+  - id: led_fb_color
+    type: int
+    restore_value: no
+    initial_value: '0'
+  - id: led_fb_until
+    type: uint32_t
+    restore_value: no
+    initial_value: '0'
+  - id: led_ha_online
+    type: bool
+    restore_value: no
+    initial_value: 'false'
   {% endif %}
 
 # ===================== 巴法云 MQTT =====================
@@ -221,6 +234,41 @@ interval:
   - interval: 60s
     then:
       - lambda: 'tick_heartbeat();'
+  {% if variant_cfg.with_button %}
+  # 有按键版 LED 状态机 (100ms tick):
+  #   优先级: 按键反馈闪(800ms) > HA离线白灯慢闪 > 在线常灭
+  #   单击=蓝闪 / 双击=白闪 / 长按=蓝白双闪
+  #   只在灯状态变化时写硬件, 避免高频 API 刷屏
+  - interval: 100ms
+    then:
+      - lambda: |-
+          static uint32_t last_tick = 0;
+          static bool phase = false, last_b = false, last_w = false;
+          const uint32_t now = millis();
+          const bool fb = (now < id(led_fb_until)) && (id(led_fb_color) > 0);
+          const bool online = id(ha_status).state;
+          id(led_ha_online) = online;
+          bool want_b = false, want_w = false;
+          if (fb) {
+            phase = (now / 200) % 2 == 0;          // 反馈: 200ms 翻转, 800ms 内闪 4 次
+            const int c = id(led_fb_color);
+            if (c == 1) want_b = phase;            // 单击 -> 蓝
+            else if (c == 2) want_w = phase;       // 双击 -> 白
+            else if (c == 3) { want_b = phase; want_w = phase; }  // 长按 -> 蓝白双闪
+          } else if (!online) {
+            if (now - last_tick >= 800) { phase = !phase; last_tick = now; }
+            want_w = phase;                        // 离线 -> 白灯 0.8s 慢闪
+          }
+          // 在线且无反馈 -> 双灭 (want_b/want_w 保持 false)
+          if (want_b != last_b) {
+            if (want_b) id(blue_led).turn_on().perform(); else id(blue_led).turn_off().perform();
+            last_b = want_b;
+          }
+          if (want_w != last_w) {
+            if (want_w) id(white_led).turn_on().perform(); else id(white_led).turn_off().perform();
+            last_w = want_w;
+          }
+  {% endif %}
 
 # ===================== 每个房间的实体 =====================
 packages:
@@ -250,18 +298,17 @@ light:
     output: white_led_out
     restore_mode: RESTORE_DEFAULT_OFF
 
-script:
-  - id: offline_flash
-    mode: restart
-    then:
-      - while:
-          condition:
-            lambda: 'return true;'
-          then:
-            - light.toggle: white_led
-            - delay: 500ms
+# LED 逻辑全部由下方 interval 状态机驱动, 不再用阻塞式 while 脚本,
+# 避免"离线慢闪"和"按键反馈闪"争抢同一个灯。
+# 反馈颜色由按键 lambda 写入 led_fb_color (1=蓝/2=白/3=蓝白) + led_fb_until。
 
 binary_sensor:
+  # HA 在线检测: 有 API 客户端(HA)连接时为 ON, 否则 OFF。
+  # WiFi 断开时 API 必然断开, HA 关闭时 API 也断开 —— 一个传感器覆盖两种情况。
+  - platform: status
+    id: ha_status
+    name: "HA Link"
+
   # KEY1 GPIO34: 短按=当前小米灯开关 / 双击=下一盏小米灯 / 长按=小米灯全开
   - platform: gpio
     id: key1
@@ -283,27 +330,27 @@ binary_sensor:
                     App.reboot();
       - timing:
           - ON for at least 1.5s
-        then:  # 长按: 所有小米灯全开
+        then:  # 长按: 所有小米灯全开 (反馈: 蓝白双闪)
           - lambda: |-
               for (int i = 0; i < MESH_LIGHT_COUNT; i++) mesh_onoff(i, true);
-              id(blue_led).turn_on(); delay(200); id(blue_led).turn_off();
+              id(led_fb_color) = 3; id(led_fb_until) = millis() + 800;
       - timing:
           - ON for at most 0.5s
           - OFF for at most 0.3s
           - ON for at most 0.5s
           - OFF for at least 0.3s
-        then:  # 双击: 切到下一盏小米灯
+        then:  # 双击: 切到下一盏小米灯 (反馈: 白闪)
           - lambda: |-
               id(cur_mesh_light) = (id(cur_mesh_light) + 1) % MESH_LIGHT_COUNT;
-              id(blue_led).turn_on(); delay(200); id(blue_led).turn_off();
+              id(led_fb_color) = 2; id(led_fb_until) = millis() + 800;
       - timing:
           - ON for at most 0.5s
           - OFF for at least 0.3s
-        then:  # 短按: 当前小米灯开关
+        then:  # 短按: 当前小米灯开关 (反馈: 蓝闪)
           - lambda: |-
               static bool st = false; st = !st;
               mesh_onoff(id(cur_mesh_light), st);
-              id(blue_led).turn_on(); delay(200); id(blue_led).turn_off();
+              id(led_fb_color) = 1; id(led_fb_until) = millis() + 800;
 
   # KEY2 GPIO35: 短按=当前小米灯亮度+ / 双击=亮度- / 长按=小米灯全关 / 5连击=安全重启
   - platform: gpio
@@ -316,25 +363,28 @@ binary_sensor:
     on_multi_click:
       - timing:
           - ON for at least 1.5s
-        then:  # 长按: 所有小米灯全关
+        then:  # 长按: 所有小米灯全关 (反馈: 蓝白双闪)
           - lambda: |-
               for (int i = 0; i < MESH_LIGHT_COUNT; i++) mesh_onoff(i, false);
+              id(led_fb_color) = 3; id(led_fb_until) = millis() + 800;
       - timing:
           - ON for at most 0.5s
           - OFF for at most 0.3s
           - ON for at most 0.5s
           - OFF for at least 0.3s
-        then:  # 双击: 亮度减
+        then:  # 双击: 亮度减 (反馈: 白闪)
           - lambda: |-
               static uint8_t br = 80; br = br > 10 ? br - 10 : 10;
               mesh_brightness(id(cur_mesh_light), br);
+              id(led_fb_color) = 2; id(led_fb_until) = millis() + 800;
       - timing:
           - ON for at most 0.5s
           - OFF for at least 0.3s
-        then:  # 短按: 亮度加 + 5连击安全重启
+        then:  # 短按: 亮度加 + 5连击安全重启 (反馈: 蓝闪)
           - lambda: |-
               static int tap = 0; static uint8_t br = 50;
               br = br < 100 ? br + 10 : 100; mesh_brightness(id(cur_mesh_light), br);
+              id(led_fb_color) = 1; id(led_fb_until) = millis() + 800;
               tap++;
               if (tap >= 5) { tap = 0; for (int j = 0; j < 8; j++) { id(blue_led).toggle(); delay(150); } App.safe_reboot(); }
               else { delay(5000); tap = 0; }
@@ -350,28 +400,30 @@ binary_sensor:
     on_multi_click:
       - timing:
           - ON for at least 1.5s
-        then:  # 长按: 当前美的房间风扇开关
+        then:  # 长按: 当前美的房间风扇开关 (反馈: 蓝白双闪)
           - lambda: |-
               auto &d = g_devices[id(cur_room)]; d.fan_on = !d.fan_on;
               if (d.fan_speed < 1) d.fan_speed = 1;
               ble_queue_add(d.fan_on ? d.cmd_fan_on() : d.cmd_fan_off(), 0);
+              id(led_fb_color) = 3; id(led_fb_until) = millis() + 800;
       - timing:
           - ON for at most 0.5s
           - OFF for at most 0.3s
           - ON for at most 0.5s
           - OFF for at least 0.3s
-        then:  # 双击: 当前美的房间灯开关
+        then:  # 双击: 当前美的房间灯开关 (反馈: 白闪)
           - lambda: |-
               auto &d = g_devices[id(cur_room)]; d.light_on = !d.light_on;
               if (d.brightness < 1) d.brightness = 50;
               ble_queue_add(d.light_on ? d.cmd_light_on() : d.cmd_light_off(), 0);
+              id(led_fb_color) = 2; id(led_fb_until) = millis() + 800;
       - timing:
           - ON for at most 0.5s
           - OFF for at least 0.3s
-        then:  # 短按: 切下一个美的房间
+        then:  # 短按: 切下一个美的房间 (反馈: 蓝闪)
           - lambda: |-
               id(cur_room) = (id(cur_room) + 1) % DEVICE_COUNT;
-              id(blue_led).turn_on(); delay(200); id(blue_led).turn_off();
+              id(led_fb_color) = 1; id(led_fb_until) = millis() + 800;
 
   # KEY4 GPIO33: 短按=风扇风速循环 / 双击=色温切换 / 长按=(配合KEY1恢复出厂)
   - platform: gpio
@@ -384,27 +436,31 @@ binary_sensor:
     on_multi_click:
       - timing:
           - ON for at least 1.5s
-        then:  # 长按: 空 (配合 KEY1 超长按触发恢复出厂)
-          - lambda: 'ESP_LOGI("key4", "hold (with KEY1 = factory reset)");'
+        then:  # 长按: 空 (配合 KEY1 超长按触发恢复出厂) (反馈: 蓝白双闪)
+          - lambda: |-
+              ESP_LOGI("key4", "hold (with KEY1 = factory reset)");
+              id(led_fb_color) = 3; id(led_fb_until) = millis() + 800;
       - timing:
           - ON for at most 0.5s
           - OFF for at most 0.3s
           - ON for at most 0.5s
           - OFF for at least 0.3s
-        then:  # 双击: 当前美的房间色温 2700 <-> 6500
+        then:  # 双击: 当前美的房间色温 2700 <-> 6500 (反馈: 白闪)
           - lambda: |-
               auto &d = g_devices[id(cur_room)];
               d.color_temp = (d.color_temp >= 5000) ? 2700 : 6500;
               ble_queue_add(d.cmd_color_temp(d.color_temp), 0);
+              id(led_fb_color) = 2; id(led_fb_until) = millis() + 800;
       - timing:
           - ON for at most 0.5s
           - OFF for at least 0.3s
-        then:  # 短按: 当前美的房间风速循环
+        then:  # 短按: 当前美的房间风速循环 (反馈: 蓝闪)
           - lambda: |-
               auto &d = g_devices[id(cur_room)];
               d.fan_speed = d.fan_speed >= 6 ? 1 : d.fan_speed + 1;
               d.fan_on = true;
               ble_queue_add(d.cmd_fan_on(), 0);
+              id(led_fb_color) = 1; id(led_fb_until) = millis() + 800;
 {% endif %}
 
 # ===================== 全局传感器 =====================
