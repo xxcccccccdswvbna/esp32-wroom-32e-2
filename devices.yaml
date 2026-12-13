@@ -1,10 +1,16 @@
 # =============================================================================
 # devices.yaml — 唯一需要手工维护的配置源
-#   generate.py 读取本文件，生成两套固件配置 + 两个头文件
+#   generate.py 读取本文件，为每块板子生成一套固件配置 + 各自的头文件
 #   改完运行: python generate.py
+#
+#   多板共存规则（重要）:
+#     1. 每块板子 name 必须唯一 —— ESPHome 用 name 作为设备身份，重名会互相顶掉
+#     2. 每块板子 mesh.src_addr 必须唯一 —— 各板本地发射时避免 seq 重放冲突
+#     3. mesh 的 net_key/app_key 必须全屋一致 —— 否则控制不到同一批灯
+#     4. 全部走 HA 原生 API 接入，蓝牙代理可多板同时在线覆盖，不会抢订阅槽
 # =============================================================================
 
-# ---------- 美的 HomLux 房间 (主体功能) ----------
+# ---------- 美的 HomLux 房间 (主体功能, 所有板子共用同一份房间表) ----------
 devices:
   - id: ct
     name: "餐厅"
@@ -27,13 +33,11 @@ devices:
     light_topic: "kktlight002"
     fan_topic: "kktfan003"
 
-# ---------- 小米 SIG Mesh (本地发射，脱离 HA) ----------
+# ---------- 小米 SIG Mesh (本地发射) ----------
 mesh:
-  # 从 HA 集成 .storage 提取的 Mesh 网络密钥 (32 位十六进制)
+  # 从 HA 集成 .storage 提取的 Mesh 网络密钥 (32 位十六进制, 全屋必须一致)
   net_key: "3a7e625b27f644d6f803086b807f4edd"
   app_key: "b342209d3e0ee3bcfeea1a43a83cee50"
-  # 控制器单播地址: 故意用 0x0100 而非 HA 的 0x0001，防止两套系统 seq 重放冲突
-  src_addr: "0x0100"
   iv_index: 0
   seq_start: 1000
   # 可被本地控制的灯 (addr=单播地址; ele=元素数; proto=0 SIG通用/1 MIoT)
@@ -52,19 +56,33 @@ mesh:
     - {name: "灯-12", addr: 12, ele: 2, proto: 0}
     - {name: "灯-27", addr: 27, ele: 2, proto: 0}
 
-# ---------- 设备身份 (两套固件共用，OTA 可直接互刷升级) ----------
-device:
-  name: "ble-3"
-  friendly_name: "cct"
-
-# ---------- 两套固件变体 ----------
-# 一套模板 → 两个固件；同一个 device_name，仅按键/LED 不同，可互相 OTA 升级
-variants:
-  no_button:
-    output: ble_gateway.yaml
+# ---------- 板子清单: 每块板子一个固件 ----------
+# name        : ESPHome 设备名, 全局唯一 (HA 里的设备身份 + API 服务前缀来源)
+# friendly_name: HA 里显示名
+# src_addr    : 该板本地 Mesh 控制器单播地址, 全局唯一 (0x0100 起, 每块 +1)
+#              注意: 故意避开 HA 集成的 0x0001, 防止两套系统 seq 重放冲突
+# with_button : 是否有 4 个按键 + 蓝白 LED (有按键版/无按键版)
+# output      : generate.py 生成的配置文件名
+# role        : 说明该板放置位置/用途 (仅注释)
+boards:
+  - name: "ble-3"
+    friendly_name: "cct"
     variant: "NO-BUTTON"
+    src_addr: "0x0100"
     with_button: false
-  with_button:
-    output: ble_gateway_button.yaml
+    output: "ble_gateway.yaml"
+    role: "客厅主网关 (无按键)"
+  - name: "ble-4"
+    friendly_name: "cct2"
     variant: "WITH-BUTTON"
+    src_addr: "0x0101"
     with_button: true
+    output: "ble_gateway_button.yaml"
+    role: "卧室蓝牙代理覆盖 (有按键)"
+  # 需要更多板子, 按下面格式继续加 (name / src_addr 必须唯一):
+  # - name: "ble-5"
+  #   friendly_name: "cct3"
+  #   src_addr: "0x0102"
+  #   with_button: false
+  #   output: "ble_gateway_5.yaml"
+  #   role: "阳台蓝牙代理覆盖 (无按键)"
