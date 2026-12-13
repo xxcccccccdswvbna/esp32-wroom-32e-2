@@ -253,7 +253,7 @@ EMBEDDED_TEMPLATES = {
         '// 密钥与身份 (来自 HA 集成 .storage，与设备在同一 Mesh 网络)\n'
         '#define MESH_NET_KEY  "{{ mesh.net_key }}"\n'
         '#define MESH_APP_KEY  "{{ mesh.app_key }}"\n'
-        '#define MESH_SRC_ADDR {{ mesh.src_addr }}   // 控制器单播地址 (独立于 HA 的 0x0001，避免重放冲突)\n'
+        '#define MESH_SRC_ADDR {{ src_addr }}   // 本板控制器单播地址 (每板唯一, 独立于 HA 的 0x0001，避免重放冲突)\n'
         '#define MESH_IV_INDEX {{ mesh.iv_index }}\n'
         '#define MESH_SEQ_START {{ mesh.seq_start }}\n'
         '\n'
@@ -1274,6 +1274,8 @@ def ensure_file(rel_path, lines):
     return True
 
 def main():
+    import sys
+
     # 0) 先补齐所有静态依赖文件(仓库缺哪个补哪个)
     for rel, lines in EMBEDDED_STATIC.items():
         if ensure_file(rel, lines):
@@ -1283,34 +1285,44 @@ def main():
         data = yaml.safe_load(f)
     devices = data['devices']
     mesh = data['mesh']
-    variants = data['variants']
-    device = data['device']
+    boards = data['boards']
+
+    # 可选参数: 板名. CI matrix 每个 job 传自己的板名, 只生成那块板的文件,
+    # 避免多块板的 mesh_devices.h(src_addr 不同) 在同一目录互相覆盖。
+    # 不传参数则生成所有板(本地用; 注意此时 mesh_devices.h 会是最后一块板的 src_addr)。
+    only = sys.argv[1] if len(sys.argv) > 1 else None
+    targets = [b for b in boards if (only is None or b['name'] == only)]
+    if not targets:
+        raise SystemExit(f"[ERROR] no board matched '{only}'. available: {[b['name'] for b in boards]}")
 
     env = Environment(loader=ChoiceLoader([
         FileSystemLoader('.'),
         DictLoader(EMBEDDED_TEMPLATES),
     ]))
 
-    # 1) 美的控制器头文件
+    # 1) 美的控制器头文件 (所有板子共用同一份房间表)
     tpl_h = env.get_template('midea_ble_controller.h.j2')
-    with open('midea_ble_controller.h', 'w', encoding='utf-8') as f:
+    with open('midea_ble_controller.h', 'w', encoding='utf-8', newline='') as f:
         f.write(tpl_h.render(devices=devices))
 
-    # 2) 小米 Mesh 设备表头文件
     tpl_mesh = env.get_template('mesh_devices.h.j2')
-    with open('mesh_devices.h', 'w', encoding='utf-8') as f:
-        f.write(tpl_mesh.render(mesh=mesh))
-
-    # 3) 每套变体各生成一份 YAML
     tpl_main = env.get_template('ble_gateway.yaml.j2')
-    for key, var in variants.items():
-        with open(var['output'], 'w', encoding='utf-8') as f:
-            f.write(tpl_main.render(devices=devices, mesh=mesh, device=device,
-                                    variants=variants, variant_key=key,
-                                    variant_cfg=var))
-        print(f"  generated {var['output']}  (device_name={device['name']}, button={var['with_button']})")
 
-    print(f"[OK] {len(devices)} rooms, {len(mesh['lights'])} mesh lights, {len(variants)} variants")
+    for board in targets:
+        # 2) 该板的 Mesh 设备表头文件 (注入本板唯一 src_addr)
+        with open('mesh_devices.h', 'w', encoding='utf-8', newline='') as f:
+            f.write(tpl_mesh.render(mesh=mesh, src_addr=board['src_addr']))
+
+        # 3) 该板的固件配置 (device/variant_cfg 都指向这块板)
+        with open(board['output'], 'w', encoding='utf-8', newline='') as f:
+            f.write(tpl_main.render(devices=devices, mesh=mesh, device=board,
+                                    variants={b['name']: b for b in boards},
+                                    variant_key=board['name'], variant_cfg=board))
+        print(f"  generated {board['output']}  (name={board['name']}, friendly={board['friendly_name']}, "
+              f"src_addr={board['src_addr']}, button={board['with_button']}, role={board.get('role','')})")
+
+    print(f"[OK] {len(devices)} rooms, {len(mesh['lights'])} mesh lights, "
+          f"{len(boards)} boards total, {len(targets)} generated")
 
 if __name__ == '__main__':
     main()
