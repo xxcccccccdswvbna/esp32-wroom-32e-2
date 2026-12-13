@@ -1432,11 +1432,6 @@ def main():
     import sys
     args = sys.argv[1:]
 
-    # 0) 先补齐所有静态依赖文件(仓库缺哪个补哪个)
-    for rel, lines in EMBEDDED_STATIC.items():
-        if ensure_file(rel, lines):
-            print(f"  restored missing file: {rel}")
-
     with open('devices.yaml', 'r', encoding='utf-8') as f:
         data = yaml.safe_load(f)
     devices = data['devices']
@@ -1444,12 +1439,20 @@ def main():
     boards = expand_boards(data)  # ★ 按 board_count 自动展开
 
     # ---- 信息输出模式 (CI prepare job 用) ----
+    # 必须最先处理: 这类模式的 stdout 是给机器解析的纯 JSON / Markdown,
+    # 绝不能混入任何诊断信息(如补全静态文件的提示), 否则 matrix.json 会被污染。
     if '--emit-matrix' in args:
         emit_matrix(boards)
         return
     if '--emit-release-body' in args:
         emit_release_body(boards, mesh)
         return
+
+    # 0) 真正生成配置时才补齐静态依赖文件(仓库缺哪个补哪个)。
+    #    诊断信息走 stderr, 保证 stdout 只有结构化输出, 便于 CI 解析。
+    for rel, lines in EMBEDDED_STATIC.items():
+        if ensure_file(rel, lines):
+            print(f"  restored missing file: {rel}", file=sys.stderr)
 
     # 可选参数: 板名. CI matrix 每个 job 传自己的板名, 只生成那块板的文件,
     # 避免多块板的 mesh_devices.h(src_addr 不同) 在同一目录互相覆盖。
