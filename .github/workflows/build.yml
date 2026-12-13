@@ -2,7 +2,7 @@ name: Build and Release
 
 on:
   push:
-    branches: [workbuuy]
+    branches: [adv-1]
   workflow_dispatch:
 
 permissions:
@@ -36,9 +36,15 @@ jobs:
         run: |
           python generate.py --emit-matrix > matrix.json
           python generate.py --emit-release-body > release_body.md
-          echo "matrix=$(cat matrix.json)" >> "$GITHUB_OUTPUT"
-          echo "=== board count ==="
-          python -c "import json; print(len(json.load(open('matrix.json'))['include']), 'boards')"
+          # 校验 JSON 合法后再交给 Actions, 避免坏输出传到下游
+          python -c "import json; d=json.load(open('matrix.json')); print(len(d['include']), 'boards')"
+          # heredoc 分隔符写入, 避免 JSON 中的特殊字符/换行破坏 GITHUB_OUTPUT 格式
+          {
+            echo 'matrix<<MATRIX_EOF'
+            cat matrix.json
+            echo 'MATRIX_EOF'
+          } >> "$GITHUB_OUTPUT"
+          echo "=== matrix ==="
           cat matrix.json
 
       - name: Save release notes
