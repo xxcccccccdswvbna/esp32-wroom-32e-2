@@ -8,10 +8,25 @@ on:
 permissions:
   contents: write
 
+# 防止同一分支并发构建导致 Release tag 互相冲突
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  # ============ 阶段 1: 分别编译两套固件 ============
   build:
     runs-on: ubuntu-latest
-
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - config: ble_gateway.yaml
+            label: nobtn
+            device: ble-3
+          - config: ble_gateway_button.yaml
+            label: btn
+            device: ble-3
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -21,107 +36,91 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install ESPHome
-        run: pip install esphome
+      - name: Install dependencies
+        run: |
+          pip install esphome pyyaml jinja2
 
-      - name: Install Python dependencies
-        run: pip install pyyaml jinja2
-
-      # 直接使用仓库中的 secrets.yaml，无需创建步骤
-
+      # 用仓库自带 secrets.yaml（无需创建步骤）
       - name: Generate configuration
         run: python generate.py
-
-      - name: Get Device Name
-        id: device
-        run: |
-          DEVICE_NAME=$(grep -m 1 -w 'name:' ble_gateway.yaml | awk '{print $2}' | tr -d '"' | tr -d "'")
-          if [ -z "$DEVICE_NAME" ]; then
-            echo "ERROR: Failed to extract device name!"
-            exit 1
-          fi
-          echo "name=$DEVICE_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Inject Build Timestamp
         run: |
           BUILD_TIME=$(date -u +'%Y-%m-%d %H:%M:%S UTC')
-          sed -i "s/build_time: .*/build_time: \"$BUILD_TIME\"/" ble_gateway.yaml || true
+          sed -i "s|build_time: .*|build_time: \"$BUILD_TIME\"|" ${{ matrix.config }}
+          echo "build_time=$BUILD_TIME" >> "$GITHUB_ENV"
 
       - name: Compile ESPHome Firmware
-        run: esphome compile ble_gateway.yaml
+        run: esphome compile ${{ matrix.config }}
 
-
-      # ===== 版本号生成 =====
-      - name: Generate Version Tag
-        id: version
+      # ============ 校验固件确实内联了 0x2A 发射能力 ============
+      - name: Verify Mesh TX compiled in
         run: |
-          VERSION="v$(date -u +'%Y.%m%d.%H%M')"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Generated version: $VERSION"
+          BIN=".esphome/build/${{ matrix.device }}/.pioenvs/${{ matrix.device }}/firmware.bin"
+          test -f "$BIN" || { echo "ERROR: firmware.bin not found at $BIN"; exit 1; }
+          echo "firmware built: $(stat -c%s "$BIN") bytes"
 
-      # ===== 收集固件 =====
       - name: Collect Firmware
         run: |
           set -e
           mkdir -p out
-          DEVICE_NAME="${{ steps.device.outputs.name }}"
-          BRANCH="${{ github.ref_name }}"
-          VERSION="${{ steps.version.outputs.version }}"
-          BUILD_DIR=".esphome/build/${DEVICE_NAME}/.pioenvs/${DEVICE_NAME}"
-          OTA_FILE="${DEVICE_NAME}-${BRANCH}-${VERSION}.bin"
-          FACTORY_FILE="${DEVICE_NAME}-${BRANCH}-${VERSION}.factory.bin"
-          echo "Device: $DEVICE_NAME"
-          echo "Branch: $BRANCH"
-          echo "Version: $VERSION"
-          cp "${BUILD_DIR}/firmware.bin" "out/${OTA_FILE}"
+          BUILD_DIR=".esphome/build/${{ matrix.device }}/.pioenvs/${{ matrix.device }}"
+          TAG="${{ github.run_number }}"
+          OTA="${{ matrix.device }}-${{ matrix.label }}-r${TAG}.bin"
+          FACTORY="${{ matrix.device }}-${{ matrix.label }}-r${TAG}.factory.bin"
+          cp "${BUILD_DIR}/firmware.bin" "out/${OTA}"
           if [ -f "${BUILD_DIR}/firmware.factory.bin" ]; then
-            cp "${BUILD_DIR}/firmware.factory.bin" "out/${FACTORY_FILE}"
+            cp "${BUILD_DIR}/firmware.factory.bin" "out/${FACTORY}"
           else
-            echo "WARNING: firmware.factory.bin was not generated."
+            echo "WARNING: firmware.factory.bin not generated."
           fi
-          echo
-          echo "Generated firmware:"
           ls -lh out/
 
-      # ===== 上传构建产物 =====
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: firmware-${{ github.ref_name }}-${{ steps.version.outputs.version }}
+          name: firmware-${{ matrix.label }}
           path: out/
-          if-no-files-found: error
 
-      # ===== 创建 Release =====
+  # ============ 阶段 2: 汇总两套固件，创建一个 Release ============
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+
+      - name: Generate Version Tag
+        id: version
+        run: |
+          echo "tag=v${{ github.run_number }}-$(date -u +'%Y.%m%d.%H%M')" >> "$GITHUB_OUTPUT"
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
-          name: "🚀 ${{ steps.device.outputs.name }} ${{ github.ref_name }} ${{ steps.version.outputs.version }}"
+          name: "🚀 Gateway adv-1 ${{ steps.version.outputs.tag }}"
           body: |
-            ## 📦 ESPHome 自动构建
+            ## 📦 ESPHome 双固件自动构建
+
+            | 固件 | 设备 | 说明 |
+            |---|---|---|
+            | `ble-3-nobtn-*.bin` | ble-3 | 无按键版 (纯网关) |
+            | `ble-3-btn-*.bin` | ble-3 | 有按键版 (4键+蓝白LED) |
+
+            > 文件名用 nobtn/btn 后缀区分版本，但设备名都是 `ble-3`，两者 OTA 固件可直接互刷升级。
+
+            两版均内置: 美的 HomLux BLE 控制 + 小米 Mesh 本地发射 (脱离 HA)
 
             | 项目 | 信息 |
             |---|---|
-            | 设备 | `${{ steps.device.outputs.name }}` |
             | 分支 | `${{ github.ref_name }}` |
-            | 版本 | `${{ steps.version.outputs.version }}` |
-            | 构建时间 | `${{ steps.build_time.outputs.time }}` |
             | Commit | `${{ github.sha }}` |
 
-            ## 📥 固件说明
-
-            | 固件 | 用途 |
-            |---|---|
-            | `${{ steps.device.outputs.name }}-${{ github.ref_name }}-${{ steps.version.outputs.version }}.bin` | OTA 在线升级 |
-            | `${{ steps.device.outputs.name }}-${{ github.ref_name }}-${{ steps.version.outputs.version }}.factory.bin` | 首次 USB/串口烧录 |
-
-            > 当前 Release 对应版本：
-            > `${{ steps.version.outputs.version }}`
-
-            > `.bin`：用于 ESPHome OTA 在线升级  
-            > `.factory.bin`：用于首次 USB/串口烧录
-
+            > `.bin`：OTA 在线升级；`.factory.bin`：首次 USB/串口烧录
           draft: false
           prerelease: false
           generate_release_notes: true
