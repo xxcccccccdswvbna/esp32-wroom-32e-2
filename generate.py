@@ -1273,8 +1273,164 @@ def ensure_file(rel_path, lines):
         f.write(''.join(lines))
     return True
 
+
+# ============ 多板自动展开 ============
+def expand_boards(data):
+    """按 board_count + board_rules 自动生成 N 块板, 再用 board_overrides 按 name 覆盖。
+
+    自动生成字段: name / friendly_name / variant / with_button / src_addr / output / role
+    覆盖表只写与默认不同的字段, src_addr 覆盖时由调用方负责保持唯一。
+    """
+    count = int(data.get('board_count', 1))
+    if count < 1 or count > 64:
+        raise SystemExit(f"[ERROR] board_count 必须是 1~64, 当前为 {count}")
+
+    rules = data.get('board_rules') or {}
+    overrides = {o['name']: o for o in (data.get('board_overrides') or [])}
+
+    prefix = rules.get('name_prefix', 'ble')
+    start = int(rules.get('name_start', 3))
+    fprefix = rules.get('friendly_prefix', 'cct')
+    src_base = int(str(rules.get('src_addr_start', '0x0100')), 16)
+    oprefix = rules.get('output_prefix', 'ble_gateway')
+    vdefault = rules.get('variant_default', 'NO-BUTTON')
+    bdefault = bool(rules.get('with_button_default', False))
+
+    boards = []
+    for i in range(count):
+        index = start + i
+        name = f"{prefix}-{index}"
+        board = {
+            'name': name,
+            'friendly_name': fprefix if i == 0 else f"{fprefix}{i + 1}",
+            'variant': vdefault,
+            'with_button': bdefault,
+            'src_addr': f"0x{src_base + i:04X}",
+            'output': f"{oprefix}_{index}.yaml",
+            'role': f"第 {i + 1} 块 ESP32 蓝牙代理覆盖",
+        }
+        # 用特例表覆盖 (name 本身不可改)
+        for key, value in overrides.get(name, {}).items():
+            if key != 'name':
+                board[key] = value
+        # 一致性: with_button 与 variant 联动, 避免只改一处导致固件与说明不符
+        if board.get('with_button') and board.get('variant') != 'WITH-BUTTON':
+            board['variant'] = 'WITH-BUTTON'
+        boards.append(board)
+
+    # 唯一性 & 合法性校验 —— 多板冲突大部分源于此
+    for field in ('name', 'src_addr', 'output'):
+        values = [str(b[field]).lower() for b in boards]
+        if len(values) != len(set(values)):
+            raise SystemExit(f"[ERROR] 板子 {field} 重复: {values}")
+    for b in boards:
+        addr = int(str(b['src_addr']), 16)
+        if addr < 2 or addr > 0x7FFF:
+            raise SystemExit(f"[ERROR] {b['name']} src_addr={b['src_addr']} 越界 (需 0x0002~0x7FFF)")
+    return boards
+
+
+def variant_tag(board):
+    """固件变体短标签: 有按键 btn / 无按键 nobtn (与历史命名一致)。"""
+    return 'btn' if board.get('with_button') else 'nobtn'
+
+
+def board_label(board):
+    """CI artifact / 固件文件名的短标签, 全局唯一。"""
+    return f"{board['name']}-{variant_tag(board)}"
+
+
+def emit_matrix(boards):
+    """输出供 GitHub Actions fromJson 使用的 matrix。"""
+    import json
+    include = []
+    for b in boards:
+        include.append({
+            'config': b['output'],
+            'label': board_label(b),
+            'device': b['name'],
+            'board': b['name'],
+            'role': b.get('role', ''),
+            'variant': b['variant'],
+            'src_addr': b['src_addr'],
+            'friendly_name': b['friendly_name'],
+        })
+    print(json.dumps({'include': include}, ensure_ascii=False))
+
+
+def emit_release_body(boards, mesh):
+    """输出 Release 说明正文 (含固件表格), 供 CI 写进 body_path。"""
+    lines = [
+        '## 多板 ESP32 网关固件自动构建',
+        '',
+        f'本次共编译 **{len(boards)}** 块板。全部内置：美的 HomLux BLE 控制 + 小米 Mesh 本地发射 + 蓝牙代理。',
+        'HA 安装原版 `esphome-xiaomi-mesh` 集成即可使用，无需任何补丁。',
+        '',
+        '| # | 固件 (OTA) | 设备名 | src_addr | 变体 | 用途 |',
+        '|---|---|---|---|---|---|',
+    ]
+    for i, b in enumerate(boards, 1):
+        lines.append(
+            f"| {i} | `{board_label(b)}-r*.bin` "
+            f"| {b['name']} | {b['src_addr']} | {b['variant']} | {b.get('role', '')} |"
+        )
+    lines += [
+        '',
+        '### 多板共存说明',
+        '',
+        '- 每块板 `name` 与 `src_addr` 均唯一，可同时在线，蓝牙代理覆盖不同区域，不会互相顶掉。',
+        '- 因为 `name` 不同，各板固件**不能互刷**，请按设备名选择对应固件。',
+        '- GPIO / Mesh 密钥全板一致，控制的是同一批灯；HA 集成只需指向其中一块板发命令。',
+        f"- Mesh 灯数量: {len(mesh.get('lights', []))} 个；net_key/app_key 已在编译期写入固件。",
+        '',
+        '### 烧录方式',
+        '',
+        '- `.bin`：已在运行的设备用 OTA 在线升级（对应设备名）。',
+        '- `.factory.bin`：首次 USB/串口烧录。',
+        '',
+        '> 固件数量由 `devices.yaml` 的 `board_count` 控制，改一个数字即可增减。',
+    ]
+    print('\n'.join(lines))
+
+
+def write_manifest(boards, devices, mesh):
+    """生成本地固件清单文件, 便于人工核对每块板的身份与说明。"""
+    lines = [
+        '# 固件清单 (自动生成)',
+        '',
+        f'- 板数: {len(boards)}',
+        f'- 美的房间: {len(devices)}',
+        f"- 小米 Mesh 灯: {len(mesh.get('lights', []))}",
+        '',
+        '| 设备名 | 显示名 | src_addr | 变体 | 按键 | 配置 | 用途 |',
+        '|---|---|---|---|---|---|---|',
+    ]
+    for b in boards:
+        lines.append(
+            f"| {b['name']} | {b['friendly_name']} | {b['src_addr']} | {b['variant']} "
+            f"| {'是' if b.get('with_button') else '否'} | {b['output']} | {b.get('role', '')} |"
+        )
+    with open('FIRMWARE_MANIFEST.md', 'w', encoding='utf-8', newline='') as f:
+        f.write('\n'.join(lines) + '\n')
+    print('  generated FIRMWARE_MANIFEST.md')
+
+
+def board_header(board):
+    """写进每块板配置顶部的说明注释。"""
+    return (
+        '# ============================================================\n'
+        f"# 固件配置: {board['output']}\n"
+        f"# 设备名: {board['name']}    HA 显示名: {board['friendly_name']}\n"
+        f"# Mesh src_addr: {board['src_addr']}    变体: {board['variant']}\n"
+        f"# 用途: {board.get('role', '')}\n"
+        '# 由 generate.py 从 devices.yaml 生成, 请勿手改\n'
+        '# ============================================================\n'
+    )
+
+
 def main():
     import sys
+    args = sys.argv[1:]
 
     # 0) 先补齐所有静态依赖文件(仓库缺哪个补哪个)
     for rel, lines in EMBEDDED_STATIC.items():
@@ -1285,12 +1441,22 @@ def main():
         data = yaml.safe_load(f)
     devices = data['devices']
     mesh = data['mesh']
-    boards = data['boards']
+    boards = expand_boards(data)  # ★ 按 board_count 自动展开
+
+    # ---- 信息输出模式 (CI prepare job 用) ----
+    if '--emit-matrix' in args:
+        emit_matrix(boards)
+        return
+    if '--emit-release-body' in args:
+        emit_release_body(boards, mesh)
+        return
 
     # 可选参数: 板名. CI matrix 每个 job 传自己的板名, 只生成那块板的文件,
     # 避免多块板的 mesh_devices.h(src_addr 不同) 在同一目录互相覆盖。
-    # 不传参数则生成所有板(本地用; 注意此时 mesh_devices.h 会是最后一块板的 src_addr)。
-    only = sys.argv[1] if len(sys.argv) > 1 else None
+    # 'all' 或不传: 本地生成全部板 (注意 mesh_devices.h 会是最后一块的 src_addr)。
+    only = args[0] if args and not args[0].startswith('--') else None
+    if only == 'all':
+        only = None
     targets = [b for b in boards if (only is None or b['name'] == only)]
     if not targets:
         raise SystemExit(f"[ERROR] no board matched '{only}'. available: {[b['name'] for b in boards]}")
@@ -1315,11 +1481,16 @@ def main():
 
         # 3) 该板的固件配置 (device/variant_cfg 都指向这块板)
         with open(board['output'], 'w', encoding='utf-8', newline='') as f:
+            f.write(board_header(board))
             f.write(tpl_main.render(devices=devices, mesh=mesh, device=board,
                                     variants={b['name']: b for b in boards},
                                     variant_key=board['name'], variant_cfg=board))
         print(f"  generated {board['output']}  (name={board['name']}, friendly={board['friendly_name']}, "
               f"src_addr={board['src_addr']}, button={board['with_button']}, role={board.get('role','')})")
+
+    # 4) 本地生成全部板时, 顺手产出固件清单供人工核对
+    if only is None:
+        write_manifest(boards, devices, mesh)
 
     print(f"[OK] {len(devices)} rooms, {len(mesh['lights'])} mesh lights, "
           f"{len(boards)} boards total, {len(targets)} generated")
