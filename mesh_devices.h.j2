@@ -1,0 +1,48 @@
+#pragma once
+// =============================================================================
+//  小米 Mesh 设备表 — 由 generate.py 从 devices.yaml 的 mesh 段生成，勿手改
+//  改设备/密钥请编辑 devices.yaml 后重跑 python generate.py
+// =============================================================================
+#include "xiaomi_mesh.h"
+
+struct MeshLight {
+  const char *name;
+  uint16_t addr;      // 单播地址 pri_address
+  uint8_t  ele;       // 元素数
+  uint8_t  proto;     // 0=SIG 通用控制, 1=MIoT vendor
+};
+
+static MeshLight g_mesh_lights[] = {
+{% for l in mesh.lights %}  { "{{ l.name }}", {{ l.addr }}, {{ l.ele }}, {{ l.proto }} },{% if not loop.last %}
+{% endif %}{% endfor %}
+};
+static constexpr int MESH_LIGHT_COUNT = sizeof(g_mesh_lights) / sizeof(g_mesh_lights[0]);
+
+// 密钥与身份 (来自 HA 集成 .storage，与设备在同一 Mesh 网络)
+#define MESH_NET_KEY  "{{ mesh.net_key }}"
+#define MESH_APP_KEY  "{{ mesh.app_key }}"
+#define MESH_SRC_ADDR {{ mesh.src_addr }}   // 控制器单播地址 (独立于 HA 的 0x0001，避免重放冲突)
+#define MESH_IV_INDEX {{ mesh.iv_index }}
+#define MESH_SEQ_START {{ mesh.seq_start }}
+
+// 发送入口: 由 YAML on_boot lambda 注入 ble_tx.send_hex
+static void (*g_mesh_send)(const std::string &) = nullptr;
+inline void mesh_set_sender(void (*fn)(const std::string &)) { g_mesh_send = fn; }
+inline void mesh_send(const std::string &hex) { if (g_mesh_send && !hex.empty()) g_mesh_send(hex); }
+
+inline xiaomi_mesh::MeshTX g_mesh;
+
+// 高层操作: 对指定灯发命令 (idx 从 0 开始)
+inline void mesh_onoff(int idx, bool on) {
+  if (idx < 0 || idx >= MESH_LIGHT_COUNT) return;
+  mesh_send(on ? g_mesh.onoff(g_mesh_lights[idx].addr, true)
+               : g_mesh.onoff(g_mesh_lights[idx].addr, false));
+}
+inline void mesh_brightness(int idx, uint8_t pct) {
+  if (idx < 0 || idx >= MESH_LIGHT_COUNT) return;
+  mesh_send(g_mesh.lightness(g_mesh_lights[idx].addr, pct));
+}
+inline void mesh_color_temp(int idx, uint16_t k) {
+  if (idx < 0 || idx >= MESH_LIGHT_COUNT) return;
+  mesh_send(g_mesh.color_temp(g_mesh_lights[idx].addr, k));
+}
