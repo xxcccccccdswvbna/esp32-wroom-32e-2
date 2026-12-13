@@ -1,14 +1,32 @@
 # =============================================================================
 # devices.yaml — 唯一需要手工维护的配置源
-#   generate.py 读取本文件，为每块板子生成一套固件配置 + 各自的头文件
-#   改完运行: python generate.py
+#   generate.py 读取本文件，自动展开 N 块板子，为每块生成固件配置 + 头文件
+#   改完推送到 GitHub，CI 自动按数量编译并发布全部固件
 #
-#   多板共存规则（重要）:
-#     1. 每块板子 name 必须唯一 —— ESPHome 用 name 作为设备身份，重名会互相顶掉
-#     2. 每块板子 mesh.src_addr 必须唯一 —— 各板本地发射时避免 seq 重放冲突
-#     3. mesh 的 net_key/app_key 必须全屋一致 —— 否则控制不到同一批灯
-#     4. 全部走 HA 原生 API 接入，蓝牙代理可多板同时在线覆盖，不会抢订阅槽
+#   ★ 数量总开关: board_count  ← 改这一个数字即可增减固件数量
+#     board_count: 2  → 生成 ble-3 / ble-4
+#     board_count: 6  → 生成 ble-3 / ble-4 / ble-5 / ble-6 / ble-7 / ble-8
+#     每块板的 name / friendly_name / src_addr / output 全自动生成
+#
+#   多板共存规则（自动生成，无需手填）:
+#     1. name 唯一 —— ESPHome 用 name 作为设备身份
+#     2. src_addr 唯一且递增 —— 避免各板 seq 重放冲突
+#     3. net_key/app_key 全屋一致 —— 否则控制不到同一批灯
+#     4. 全部走 HA 原生 API 接入，蓝牙代理可多板同时在线覆盖
 # =============================================================================
+
+# ★★★ 总开关：需要几块板就改成几（1~64），CI 自动编译对应数量固件 ★★★
+board_count: 2
+
+# 自动命名规则（一般不用改）
+board_rules:
+  name_prefix: "ble"          # 设备名前缀 → ble-3, ble-4, ...
+  name_start: 3               # 起始编号
+  friendly_prefix: "cct"      # HA 显示名前缀 → cct, cct2, cct3, ...
+  src_addr_start: "0x0100"    # Mesh 源地址起始 → 0x0100, 0x0101, ...
+  output_prefix: "ble_gateway" # 配置输出名 → ble_gateway_3.yaml, ...
+  variant_default: "NO-BUTTON" # 默认变体（无按键）
+  with_button_default: false
 
 # ---------- 美的 HomLux 房间 (主体功能, 所有板子共用同一份房间表) ----------
 devices:
@@ -56,33 +74,21 @@ mesh:
     - {name: "灯-12", addr: 12, ele: 2, proto: 0}
     - {name: "灯-27", addr: 27, ele: 2, proto: 0}
 
-# ---------- 板子清单: 每块板子一个固件 ----------
-# name        : ESPHome 设备名, 全局唯一 (HA 里的设备身份 + API 服务前缀来源)
-# friendly_name: HA 里显示名
-# src_addr    : 该板本地 Mesh 控制器单播地址, 全局唯一 (0x0100 起, 每块 +1)
-#              注意: 故意避开 HA 集成的 0x0001, 防止两套系统 seq 重放冲突
-# with_button : 是否有 4 个按键 + 蓝白 LED (有按键版/无按键版)
-# output      : generate.py 生成的配置文件名
-# role        : 说明该板放置位置/用途 (仅注释)
-boards:
-  - name: "ble-3"
-    friendly_name: "cct"
-    variant: "NO-BUTTON"
-    src_addr: "0x0100"
-    with_button: false
-    output: "ble_gateway.yaml"
-    role: "客厅主网关 (无按键)"
+# ---------- 板子特例覆盖 (可选, 一般留空即可) ----------
+# generate.py 先按 board_count + board_rules 自动生成全部板子, 再用本表按 name 覆盖字段。
+# 只有"和默认规则不一样"的板子才需要写在这里, 例如第 2 块要有按键:
+#
+#   - name: "ble-4"                 # 必须和自动生成的设备名一致
+#     variant: "WITH-BUTTON"        # 改固件变体
+#     with_button: true             # 生成 4 键 + 蓝白 LED
+#     role: "卧室 (有按键版)"
+#
+# 可覆盖字段: friendly_name / variant / with_button / role / output / src_addr
+# 不写的字段沿用 board_rules 默认值; src_addr 覆盖时务必保持全局唯一。
+board_overrides:
   - name: "ble-4"
-    friendly_name: "cct2"
     variant: "WITH-BUTTON"
-    src_addr: "0x0101"
     with_button: true
-    output: "ble_gateway_button.yaml"
-    role: "卧室蓝牙代理覆盖 (有按键)"
-  # 需要更多板子, 按下面格式继续加 (name / src_addr 必须唯一):
-  # - name: "ble-5"
-  #   friendly_name: "cct3"
-  #   src_addr: "0x0102"
-  #   with_button: false
-  #   output: "ble_gateway_5.yaml"
-  #   role: "阳台蓝牙代理覆盖 (无按键)"
+    role: "卧室蓝牙代理覆盖 (有按键, 4键+蓝白LED)"
+  - name: "ble-3"
+    role: "客厅主网关 (无按键)"
