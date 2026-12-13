@@ -1,17 +1,23 @@
 # ===================== 项目配置 & MAC 地址管理 =====================
+# 由 generate.py 渲染，勿手改；改配置请编辑 devices.yaml
 substitutions:
-  project_name: "cct"
+  device_name: "{{ device.name }}"
+  friendly_name: "{{ device.friendly_name }}"
+  project_name: "{{ device.friendly_name }}"
+  variant_name: "{{ variant_cfg.variant }}"
   build_time: "Unknown"
   {% for dev in devices %}
   mac_{{ dev.id }}: "{{ dev.mac }}"
   {% endfor %}
 
 esphome:
-  name: ble-3
-  friendly_name: "${project_name}"
-  comment: "${project_name} - Build: ${build_time}"
+  name: ${device_name}
+  friendly_name: "${friendly_name}"
+  comment: "${project_name} - ${variant_name} - Build: ${build_time}"
   includes:
     - midea_ble_controller.h
+    - xiaomi_mesh.h
+    - mesh_devices.h
   on_boot:
     priority: 600
     then:
@@ -31,6 +37,10 @@ esphome:
               } {% if not loop.last %}else {% endif %}
               {% endfor %}
           });
+          // 小米 Mesh 本地引擎: 注入发送函数 + 配置密钥/身份
+          mesh_set_sender([](const std::string &hex) { id(tx).send_hex(hex); });
+          g_mesh.configure(MESH_NET_KEY, MESH_APP_KEY, MESH_SRC_ADDR, MESH_IV_INDEX, MESH_SEQ_START);
+          ESP_LOGI("mesh", "local engine ready: midea=%d rooms, xiaomi=%d lights", DEVICE_COUNT, MESH_LIGHT_COUNT);
 
 # ===================== ESP32 =====================
 esp32:
@@ -39,9 +49,8 @@ esp32:
   framework:
     type: arduino
     sdkconfig_options:
-      # 🚨 核心：强制单核模式，防止双核初始化导致崩溃
+      # 强制单核模式，防止双核初始化导致崩溃
       CONFIG_FREERTOS_UNICORE: y
-    # 👇 新增：忽略 eFuse MAC 地址 CRC 校验错误
     advanced:
       ignore_efuse_mac_crc: true
       ignore_efuse_custom_mac: true
@@ -56,7 +65,7 @@ wifi:
   fast_connect: true
   power_save_mode: none
   ap:
-    ssid: "BLE-GW Fallback"
+    ssid: "${device_name} Fallback"
     password: "12345678"
 
 captive_portal:
@@ -69,15 +78,51 @@ api:
   custom_services: true
   homeassistant_services: true
   services:
-    - service: send_raw_hex
-      variables:
-        hex_data: string
+    # ---- 小米 Mesh 本地控制 (无需 HA 参与) ----
+    - service: mesh_onoff
+      variables: { light_index: int, is_on: bool }
       then:
-        - lambda: 'id(tx).send_hex(hex_data);'
-    # 0x2A Mesh ADV 发射：供 HA esphome_xiaomi_mesh 集成识别为发射器
-    # 集成传入纯 net_pdu；官方 xiaomi_mesh_adv 会为其加 AD structure 头
-    #   [len=1+N][0x2A SIG Mesh Message][net_pdu...]
-    # 这里补上同样的头再交给 ble_tx 广播，否则设备识别不了命令
+        - lambda: 'mesh_onoff(light_index, is_on);'
+    - service: mesh_brightness
+      variables: { light_index: int, pct: int }
+      then:
+        - lambda: 'mesh_brightness(light_index, (uint8_t) pct);'
+    - service: mesh_color_temp
+      variables: { light_index: int, kelvin: int }
+      then:
+        - lambda: 'mesh_color_temp(light_index, (uint16_t) kelvin);'
+    # ---- 美的控制 (无需 MQTT，直接经 API 调用) ----
+    - service: midea_onoff
+      variables: { room: int, is_on: bool }
+      then:
+        - lambda: |-
+            if (room < 0 || room >= DEVICE_COUNT) return;
+            g_devices[room].light_on = is_on;
+            ble_queue_add(is_on ? g_devices[room].cmd_light_on() : g_devices[room].cmd_light_off(), 0);
+    - service: midea_brightness
+      variables: { room: int, pct: int }
+      then:
+        - lambda: |-
+            if (room < 0 || room >= DEVICE_COUNT) return;
+            g_devices[room].brightness = (uint8_t) pct; g_devices[room].light_on = true;
+            ble_queue_add(g_devices[room].cmd_brightness((uint8_t) pct), 0);
+    - service: midea_color_temp
+      variables: { room: int, kelvin: int }
+      then:
+        - lambda: |-
+            if (room < 0 || room >= DEVICE_COUNT) return;
+            g_devices[room].color_temp = (uint16_t) kelvin;
+            ble_queue_add(g_devices[room].cmd_color_temp((uint16_t) kelvin), 0);
+    - service: midea_fan
+      variables: { room: int, is_on: bool, speed: int }
+      then:
+        - lambda: |-
+            if (room < 0 || room >= DEVICE_COUNT) return;
+            g_devices[room].fan_on = is_on;
+            if (speed >= 1 && speed <= 6) g_devices[room].fan_speed = (uint8_t) speed;
+            ble_queue_add(is_on ? g_devices[room].cmd_fan_on() : g_devices[room].cmd_fan_off(), 0);
+    # ---- 原始 PDU 透传 (兼容旧 HA 集成 esphome_xiaomi_mesh) ----
+    # 集成传入纯 net_pdu，这里补 0x2A AD 头再交给 ble_tx
     - service: send_mesh_pdu
       variables:
         pdu_hex: string
@@ -87,29 +132,29 @@ api:
             const char *H = "0123456789abcdef";
             const unsigned L = (unsigned)(n + 1);
             char head[2] = { H[(L >> 4) & 0x0f], H[L & 0x0f] };
-            std::string adv_hex = std::string(head, 2) + "2a" + pdu_hex;
-            id(tx).send_hex(adv_hex);
+            id(tx).send_hex(std::string(head, 2) + "2a" + pdu_hex);
+    - service: send_raw_hex
+      variables:
+        hex_data: string
+      then:
+        - lambda: 'id(tx).send_hex(hex_data);'
 
 external_components:
   - source:
       type: local
       path: components
-
   - source: github://NicoIIT/esphome-ble_adv_proxy
 
 ble_tx:
   id: tx
-
 esp32_ble:
   io_capability: none
   enable_on_boot: true
-
 bluetooth_proxy:
   active: true
   cache_services: true
-  
 ble_adv_proxy:
-  use_max_tx_power: true  
+  use_max_tx_power: true
 
 # ===================== 全局变量 =====================
 globals:
@@ -119,6 +164,17 @@ globals:
     restore_value: no
     initial_value: '4600'
   {% endfor %}
+  {% if variant_cfg.with_button %}
+  # 有按键版: 当前选中的小米灯索引 + 美的房间索引
+  - id: cur_mesh_light
+    type: int
+    restore_value: no
+    initial_value: '0'
+  - id: cur_room
+    type: int
+    restore_value: no
+    initial_value: '0'
+  {% endif %}
 
 # ===================== 巴法云 MQTT =====================
 mqtt:
@@ -166,11 +222,190 @@ interval:
     then:
       - lambda: 'tick_heartbeat();'
 
-# ===================== 使用 packages 引入每个房间的实体 =====================
+# ===================== 每个房间的实体 =====================
 packages:
   {% for dev in devices %}
   room_{{ dev.id }}: !include { file: templates/room.yaml, vars: { room_id: {{ dev.id }}, room_name: "{{ dev.name }}", device_index: {{ loop.index0 }} } }
   {% endfor %}
+
+# ===================== 有按键版: 4 键 + 蓝白 LED =====================
+{% if variant_cfg.with_button %}
+output:
+  - platform: gpio
+    id: blue_led_out
+    pin: {number: GPIO27, inverted: true}
+  - platform: gpio
+    id: white_led_out
+    pin: {number: GPIO26, inverted: true}
+
+light:
+  - platform: binary
+    name: "Blue LED"
+    id: blue_led
+    output: blue_led_out
+    restore_mode: RESTORE_DEFAULT_OFF
+  - platform: binary
+    name: "White LED"
+    id: white_led
+    output: white_led_out
+    restore_mode: RESTORE_DEFAULT_OFF
+
+script:
+  - id: offline_flash
+    mode: restart
+    then:
+      - while:
+          condition:
+            lambda: 'return true;'
+          then:
+            - light.toggle: white_led
+            - delay: 500ms
+
+binary_sensor:
+  # KEY1 GPIO34: 短按=当前小米灯开关 / 双击=下一盏小米灯 / 长按=小米灯全开
+  - platform: gpio
+    id: key1
+    name: "KEY1"
+    pin: {number: GPIO34, inverted: true}
+    filters:
+      - delayed_on: 20ms
+      - delayed_off: 20ms
+    on_multi_click:
+      - timing:
+          - ON for at least 8s
+        then:  # 超长按 + KEY4 = 恢复出厂
+          - if:
+              condition:
+                binary_sensor.is_on: key4
+              then:
+                - lambda: |-
+                    for (int i = 0; i < MESH_LIGHT_COUNT; i++) mesh_onoff(i, false);
+                    App.reboot();
+      - timing:
+          - ON for at least 1.5s
+        then:  # 长按: 所有小米灯全开
+          - lambda: |-
+              for (int i = 0; i < MESH_LIGHT_COUNT; i++) mesh_onoff(i, true);
+              id(blue_led).turn_on(); delay(200); id(blue_led).turn_off();
+      - timing:
+          - ON for at most 0.5s
+          - OFF for at most 0.3s
+          - ON for at most 0.5s
+          - OFF for at least 0.3s
+        then:  # 双击: 切到下一盏小米灯
+          - lambda: |-
+              id(cur_mesh_light) = (id(cur_mesh_light) + 1) % MESH_LIGHT_COUNT;
+              id(blue_led).turn_on(); delay(200); id(blue_led).turn_off();
+      - timing:
+          - ON for at most 0.5s
+          - OFF for at least 0.3s
+        then:  # 短按: 当前小米灯开关
+          - lambda: |-
+              static bool st = false; st = !st;
+              mesh_onoff(id(cur_mesh_light), st);
+              id(blue_led).turn_on(); delay(200); id(blue_led).turn_off();
+
+  # KEY2 GPIO35: 短按=当前小米灯亮度+ / 双击=亮度- / 长按=小米灯全关 / 5连击=安全重启
+  - platform: gpio
+    id: key2
+    name: "KEY2"
+    pin: {number: GPIO35, inverted: true}
+    filters:
+      - delayed_on: 20ms
+      - delayed_off: 20ms
+    on_multi_click:
+      - timing:
+          - ON for at least 1.5s
+        then:  # 长按: 所有小米灯全关
+          - lambda: |-
+              for (int i = 0; i < MESH_LIGHT_COUNT; i++) mesh_onoff(i, false);
+      - timing:
+          - ON for at most 0.5s
+          - OFF for at most 0.3s
+          - ON for at most 0.5s
+          - OFF for at least 0.3s
+        then:  # 双击: 亮度减
+          - lambda: |-
+              static uint8_t br = 80; br = br > 10 ? br - 10 : 10;
+              mesh_brightness(id(cur_mesh_light), br);
+      - timing:
+          - ON for at most 0.5s
+          - OFF for at least 0.3s
+        then:  # 短按: 亮度加 + 5连击安全重启
+          - lambda: |-
+              static int tap = 0; static uint8_t br = 50;
+              br = br < 100 ? br + 10 : 100; mesh_brightness(id(cur_mesh_light), br);
+              tap++;
+              if (tap >= 5) { tap = 0; for (int j = 0; j < 8; j++) { id(blue_led).toggle(); delay(150); } App.safe_reboot(); }
+              else { delay(5000); tap = 0; }
+
+  # KEY3 GPIO32: 短按=切下一个美的房间 / 双击=当前房间灯开关 / 长按=当前房间风扇开关
+  - platform: gpio
+    id: key3
+    name: "KEY3"
+    pin: {number: GPIO32, inverted: true}
+    filters:
+      - delayed_on: 20ms
+      - delayed_off: 20ms
+    on_multi_click:
+      - timing:
+          - ON for at least 1.5s
+        then:  # 长按: 当前美的房间风扇开关
+          - lambda: |-
+              auto &d = g_devices[id(cur_room)]; d.fan_on = !d.fan_on;
+              if (d.fan_speed < 1) d.fan_speed = 1;
+              ble_queue_add(d.fan_on ? d.cmd_fan_on() : d.cmd_fan_off(), 0);
+      - timing:
+          - ON for at most 0.5s
+          - OFF for at most 0.3s
+          - ON for at most 0.5s
+          - OFF for at least 0.3s
+        then:  # 双击: 当前美的房间灯开关
+          - lambda: |-
+              auto &d = g_devices[id(cur_room)]; d.light_on = !d.light_on;
+              if (d.brightness < 1) d.brightness = 50;
+              ble_queue_add(d.light_on ? d.cmd_light_on() : d.cmd_light_off(), 0);
+      - timing:
+          - ON for at most 0.5s
+          - OFF for at least 0.3s
+        then:  # 短按: 切下一个美的房间
+          - lambda: |-
+              id(cur_room) = (id(cur_room) + 1) % DEVICE_COUNT;
+              id(blue_led).turn_on(); delay(200); id(blue_led).turn_off();
+
+  # KEY4 GPIO33: 短按=风扇风速循环 / 双击=色温切换 / 长按=(配合KEY1恢复出厂)
+  - platform: gpio
+    id: key4
+    name: "KEY4"
+    pin: {number: GPIO33, inverted: true}
+    filters:
+      - delayed_on: 20ms
+      - delayed_off: 20ms
+    on_multi_click:
+      - timing:
+          - ON for at least 1.5s
+        then:  # 长按: 空 (配合 KEY1 超长按触发恢复出厂)
+          - lambda: 'ESP_LOGI("key4", "hold (with KEY1 = factory reset)");'
+      - timing:
+          - ON for at most 0.5s
+          - OFF for at most 0.3s
+          - ON for at most 0.5s
+          - OFF for at least 0.3s
+        then:  # 双击: 当前美的房间色温 2700 <-> 6500
+          - lambda: |-
+              auto &d = g_devices[id(cur_room)];
+              d.color_temp = (d.color_temp >= 5000) ? 2700 : 6500;
+              ble_queue_add(d.cmd_color_temp(d.color_temp), 0);
+      - timing:
+          - ON for at most 0.5s
+          - OFF for at least 0.3s
+        then:  # 短按: 当前美的房间风速循环
+          - lambda: |-
+              auto &d = g_devices[id(cur_room)];
+              d.fan_speed = d.fan_speed >= 6 ? 1 : d.fan_speed + 1;
+              d.fan_on = true;
+              ble_queue_add(d.cmd_fan_on(), 0);
+{% endif %}
 
 # ===================== 全局传感器 =====================
 sensor:
