@@ -7,6 +7,8 @@
 #include <cstdio>
 #include <algorithm>
 #include <functional>
+#include <cstdlib>
+#include <climits>
 #include <Arduino.h> // 确保 Arduino 框架下 millis() 可用
 
 // ================================================================
@@ -124,6 +126,8 @@ struct MideaDevice {
     // 首次收到有效广播时也同步一次，避免默认值与广播值相同而漏发 HA 初始状态。
     bool state_initialized = false;
     uint32_t last_publish_ms = 0;
+    bool bemfa_pending = false;
+    std::string light_up_topic, fan_up_topic, reverse_up_topic, nature_up_topic, timer_up_topic;
     std::string mac_str() const { return mac_bytes_to_str(mac); }
     std::string cmd_light_on() const { return midea_light_on(mac_str(), brightness, color_temp); }
     std::string cmd_light_off() const { return midea_light_off(mac_str()); }
@@ -143,7 +147,14 @@ static MideaDevice g_devices[DEVICE_COUNT] = {
 
 static void set_device_mac(int idx, const std::string& mac_str) {
     if (idx < 0 || idx >= DEVICE_COUNT || mac_str.length() != 12) return;
-    for(int i=0; i<6; i++) g_devices[idx].mac[i] = (uint8_t)std::stoi(mac_str.substr(i*2, 2), nullptr, 16);
+    MideaDevice& dev = g_devices[idx];
+    for(int i=0; i<6; i++) dev.mac[i] = (uint8_t)std::strtoul(mac_str.c_str() + i * 2, nullptr, 16);
+    // Cache immutable Bemfa topics once during setup.
+    dev.light_up_topic = std::string(dev.light_topic) + "/up";
+    dev.fan_up_topic = std::string(dev.fan_topic) + "/up";
+    dev.reverse_up_topic = std::string(dev.fan_topic) + "_reverse/up";
+    dev.nature_up_topic = std::string(dev.fan_topic) + "_nature/up";
+    dev.timer_up_topic = std::string(dev.fan_topic) + "_timer/up";
 }
 
 // ================================================================
@@ -162,28 +173,46 @@ static void ble_queue_add(const std::string& hex) {
     if (g_ble_send_fn) g_ble_send_fn(hex);
 }
 
-// 👇 修复：使用 millis()
 static void device_publish_bemfa(MideaDevice& dev) {
-    // 离线时不再把最后一次状态当作实时反馈重复发布。
-    if (!dev.online || !g_mqtt_pub_fn || millis() - dev.last_publish_ms < 200) return;
-    dev.last_publish_ms = millis();
-    std::string lt = std::string(dev.light_topic) + "/up";
-    g_mqtt_pub_fn(lt.c_str(), dev.light_on ? ("on#" + std::to_string(dev.brightness) + "#" + std::to_string(dev.color_temp)).c_str() : "off");
-    std::string ft = std::string(dev.fan_topic) + "/up";
-    g_mqtt_pub_fn(ft.c_str(), dev.fan_on ? ("on#" + std::to_string(dev.fan_speed)).c_str() : "off");
+    if (!dev.online || !g_mqtt_pub_fn) return;
+    const uint32_t now = millis();
+    if (dev.last_publish_ms != 0 && (uint32_t)(now - dev.last_publish_ms) < 200U) {
+        dev.bemfa_pending = true;
+        return;
+    }
+    dev.last_publish_ms = now;
+    dev.bemfa_pending = false;
+    char payload[32];
+    if (dev.light_on) {
+        snprintf(payload, sizeof(payload), "on#%d#%d", dev.brightness, dev.color_temp);
+        g_mqtt_pub_fn(dev.light_up_topic.c_str(), payload);
+    } else g_mqtt_pub_fn(dev.light_up_topic.c_str(), "off");
+    if (dev.fan_on) {
+        snprintf(payload, sizeof(payload), "on#%d", dev.fan_speed);
+        g_mqtt_pub_fn(dev.fan_up_topic.c_str(), payload);
+    } else g_mqtt_pub_fn(dev.fan_up_topic.c_str(), "off");
     if (dev.fan_extra_valid) {
-        const std::string rt = std::string(dev.fan_topic) + "_reverse/up";
-        const std::string nt = std::string(dev.fan_topic) + "_nature/up";
-        g_mqtt_pub_fn(rt.c_str(), dev.fan_reverse ? "on" : "off");
-        g_mqtt_pub_fn(nt.c_str(), dev.fan_nature ? "on" : "off");
+        g_mqtt_pub_fn(dev.reverse_up_topic.c_str(), dev.fan_reverse ? "on" : "off");
+        g_mqtt_pub_fn(dev.nature_up_topic.c_str(), dev.fan_nature ? "on" : "off");
     }
     if (dev.fan_timer_valid) {
-        const std::string tt = std::string(dev.fan_topic) + "_timer/up";
-        g_mqtt_pub_fn(tt.c_str(), std::to_string(dev.fan_timer_minutes).c_str());
+        snprintf(payload, sizeof(payload), "%d", dev.fan_timer_minutes);
+        g_mqtt_pub_fn(dev.timer_up_topic.c_str(), payload);
     }
 }
 
-static void publish_all_devices() { for (int i = 0; i < DEVICE_COUNT; i++) { g_devices[i].last_publish_ms = 0; device_publish_bemfa(g_devices[i]); } }
+static void publish_all_devices() {
+    for (int i = 0; i < DEVICE_COUNT; ++i) {
+        g_devices[i].last_publish_ms = 0;
+        g_devices[i].bemfa_pending = false;
+        device_publish_bemfa(g_devices[i]);
+    }
+}
+
+static void tick_bemfa_publish() {
+    for (int i = 0; i < DEVICE_COUNT; ++i)
+        if (g_devices[i].bemfa_pending) device_publish_bemfa(g_devices[i]);
+}
 
 static void tick_device_presence() {
     const uint32_t now = millis();
@@ -191,16 +220,16 @@ static void tick_device_presence() {
         MideaDevice& dev = g_devices[i];
         if (dev.online && (uint32_t)(now - dev.last_seen_ms) >= 60000U) {
             dev.online = false;
+            dev.bemfa_pending = false;
             if (g_sync_callback) g_sync_callback(i, dev);
         }
     }
 }
 
-static int parse_ble_device(const uint8_t* raw, size_t sz, int idx) {
+static int parse_ble_device(const uint8_t* raw, size_t sz, int idx, size_t i) {
     MideaDevice& dev = g_devices[idx];
-    for (int i = 2; i <= (int)sz - 6; i++) {
-        if (memcmp(&raw[i], dev.mac, 6) != 0) continue;
-        int rem = (int)sz - i; if (rem < 16) return -1;
+    if (i < 2 || i + 6 > sz || memcmp(&raw[i], dev.mac, 6) != 0) return -1;
+    int rem = (int)(sz - i); if (rem < 16) return -1;
         const uint32_t now = millis();
         const bool came_online = !dev.online;
         dev.last_seen_ms = now;
@@ -246,51 +275,78 @@ static int parse_ble_device(const uint8_t* raw, size_t sz, int idx) {
             return idx;
         }
         return -1;
+}
+
+static int parse_ble_advertisement(const std::vector<uint8_t>& raw) {
+    if (raw.size() < 20) return -1;
+    // Scan each candidate MAC offset once rather than rescanning the payload per device.
+    for (size_t pos = 2; pos + 6 <= raw.size(); ++pos) {
+        for (int idx = 0; idx < DEVICE_COUNT; ++idx) {
+            if (memcmp(raw.data() + pos, g_devices[idx].mac, 6) != 0) continue;
+            const int parsed = parse_ble_device(raw.data(), raw.size(), idx, pos);
+            if (parsed >= 0) return parsed;
+        }
     }
     return -1;
 }
 
-static int parse_ble_advertisement(const std::vector<uint8_t>& raw) { if (raw.size() < 20) return -1; for (int i = 0; i < DEVICE_COUNT; i++) { int idx = parse_ble_device(raw.data(), raw.size(), i); if (idx >= 0) return idx; } return -1; }
+static bool parse_mqtt_int(const char* text, int& value) {
+    if (text == nullptr || *text == '\0') return false;
+    char* end = nullptr;
+    const long parsed = strtol(text, &end, 10);
+    if (end == text || *end != '\0' || parsed < INT_MIN || parsed > INT_MAX) return false;
+    value = (int) parsed;
+    return true;
+}
 
 static void handle_light_mqtt(int idx, const std::string& p) {
     if (idx < 0 || idx >= DEVICE_COUNT) return;
     MideaDevice& dev = g_devices[idx];
-    if (p == "on" || p == "off") ble_queue_add(dev.cmd_light_on());
-    else if (p.find("on#") == 0) {
-        std::string r = p.substr(3);
-        size_t pos = r.find('#');
-        int brt = std::stoi(r.substr(0, pos));
-        ble_queue_add(midea_light_brightness(dev.mac_str(), brt, dev.color_temp));
-        if (pos != std::string::npos) {
-            int ct = std::stoi(r.substr(pos + 1));
-            if (ct >= 2700 && ct <= 6500) ble_queue_add(midea_light_color_temp(dev.mac_str(), ct));
-        }
+    if (p == "on") {
+        ble_queue_add(dev.cmd_light_on());
+    } else if (p == "off") {
+        ble_queue_add(dev.cmd_light_off());
+    } else if (p.rfind("on#", 0) == 0) {
+        const char* value = p.c_str() + 3;
+        char* end = nullptr;
+        const long brightness = strtol(value, &end, 10);
+        if (end == value || brightness < 1 || brightness > 100) return;
+        int color_temp = dev.color_temp;
+        if (*end == '#') {
+            int parsed_ct = 0;
+            if (!parse_mqtt_int(end + 1, parsed_ct) || parsed_ct < 2700 || parsed_ct > 6500) return;
+            color_temp = parsed_ct;
+        } else if (*end != '\0') return;
+        ble_queue_add(midea_light_brightness(dev.mac_str(), (int)brightness, color_temp));
+        if (color_temp != dev.color_temp)
+            ble_queue_add(midea_light_color_temp(dev.mac_str(), color_temp));
     }
-    // 设备状态仅在收到下一帧真实 BLE 广播后同步。
+    // State is still synchronized only from real BLE advertisements.
 }
 
 static void handle_fan_mqtt(int idx, const std::string& p) {
     if (idx < 0 || idx >= DEVICE_COUNT) return;
     MideaDevice& dev = g_devices[idx];
-    if (p == "on") ble_queue_add(midea_fan_on(dev.mac_str(), dev.fan_speed < 1 ? 1 : dev.fan_speed));
-    else if (p == "off") ble_queue_add(dev.cmd_fan_off());
-    else if (p == "reverse") ble_queue_add(midea_fan_reverse(dev.mac_str()));
-    else if (p == "nature") ble_queue_add(midea_fan_nature(dev.mac_str()));
-    else if (p.rfind("speed#", 0) == 0) {
-        int speed = std::stoi(p.substr(6));
-        if (speed >= 1 && speed <= 6) ble_queue_add(midea_fan_on(dev.mac_str(), speed));
-    } else if (p.rfind("timer#", 0) == 0) {
-        int hours = std::stoi(p.substr(6));
-        if (hours >= 0 && hours <= 6) ble_queue_add(midea_fan_delay(dev.mac_str(), hours));
-    } else if (p.find("on#") == 0) {
-        int speed = std::stoi(p.substr(3));
-        if (speed < 1) speed = 1;
-        if (speed > 6) speed = 6;
-        ble_queue_add(midea_fan_on(dev.mac_str(), speed));
+    int value = 0;
+    if (p == "on") {
+        ble_queue_add(midea_fan_on(dev.mac_str(), dev.fan_speed < 1 ? 1 : dev.fan_speed));
+    } else if (p == "off") {
+        ble_queue_add(dev.cmd_fan_off());
+    } else if (p == "reverse") {
+        ble_queue_add(midea_fan_reverse(dev.mac_str()));
+    } else if (p == "nature") {
+        ble_queue_add(midea_fan_nature(dev.mac_str()));
+    } else if (p.rfind("speed#", 0) == 0 && parse_mqtt_int(p.c_str() + 6, value)) {
+        if (value >= 1 && value <= 6) ble_queue_add(midea_fan_on(dev.mac_str(), value));
+    } else if (p.rfind("timer#", 0) == 0 && parse_mqtt_int(p.c_str() + 6, value)) {
+        if (value >= 0 && value <= 6) ble_queue_add(midea_fan_delay(dev.mac_str(), value));
+    } else if (p.rfind("on#", 0) == 0 && parse_mqtt_int(p.c_str() + 3, value)) {
+        if (value < 1) value = 1;
+        if (value > 6) value = 6;
+        ble_queue_add(midea_fan_on(dev.mac_str(), value));
     }
-    // 设备状态仅在收到下一帧真实 BLE 广播后同步。
+    // State is still synchronized only from real BLE advertisements.
 }
-
 
 // 👇 修复：使用 millis()
 static void tick_heartbeat() { 

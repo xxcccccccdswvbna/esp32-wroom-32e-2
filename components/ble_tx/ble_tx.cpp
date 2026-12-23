@@ -8,6 +8,7 @@ namespace esphome { namespace ble_tx {
 static const char *TAG = "homlux_ble_tx";
 
 void BLETx::setup() {
+  data_.reserve(31);
   ESP_LOGI(TAG, "sender ready; dual-source fair scheduler active; GAP callback preserved");
 }
 void BLETx::send_mesh_hex(const std::string &hex) { enqueue_(hex, Source::MESH); }
@@ -111,7 +112,7 @@ void BLETx::configure_() {
     }
     return;
   }
-  data_ = decode_(packet);
+  decode_(packet, data_);
   if (data_.size() < 5 || data_.size() > 31) {
     fail_("raw packet length invalid (must be 5..31)");
     return;
@@ -142,7 +143,7 @@ void BLETx::start_() {
   state_ = State::ADVERTISING;
   deadline_ = millis() + (phase_ == 0 ? 500U : 300U);
   retries_ = 0;
-  ESP_LOGI(TAG, "%s phase %u broadcast %u ms, packet=%u bytes",
+  ESP_LOGD(TAG, "%s phase %u broadcast %u ms, packet=%u bytes",
            current_source_ == Source::MIDEA ? "Midea" : "Mesh",
            phase_, phase_ == 0 ? 500 : 300, (unsigned) data_.size());
 }
@@ -189,8 +190,9 @@ void BLETx::fail_(const char *why) {
   deadline_ = millis() + 200;
 }
 
-std::vector<uint8_t> BLETx::decode_(const std::string &hex) {
-  std::vector<uint8_t> out;
+void BLETx::decode_(const std::string &hex, std::vector<uint8_t> &out) {
+  out.clear();
+  if (out.capacity() < 31) out.reserve(31);
   int high = -1;
   for (char c : hex) {
     if (!std::isxdigit(static_cast<unsigned char>(c))) continue;
@@ -202,6 +204,5 @@ std::vector<uint8_t> BLETx::decode_(const std::string &hex) {
     }
   }
   if (high >= 0) ESP_LOGW(TAG, "odd hex nibble ignored");
-  return out;
 }
 } }

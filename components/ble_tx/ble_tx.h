@@ -64,6 +64,6 @@ class BLETx : public Component {
   void stop_();
   void next_phase_();
   void fail_(const char *why);
-  static std::vector<uint8_t> decode_(const std::string &hex);
+  static void decode_(const std::string &hex, std::vector<uint8_t> &out);
 };
 } }

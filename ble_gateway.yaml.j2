@@ -252,7 +252,7 @@ esp32_ble_tracker:
   on_ble_advertise:
     - then:
         - lambda: |-
-            auto datas = x.get_manufacturer_datas();
+            auto &&datas = x.get_manufacturer_datas();
             for (auto &data : datas) parse_ble_advertisement(data.data);
 
 # ===================== 定时任务 =====================
@@ -260,6 +260,9 @@ interval:
   - interval: 1s
     then:
       - lambda: 'tick_device_presence();'
+  - interval: 100ms
+    then:
+      - lambda: 'tick_bemfa_publish();'
   - interval: 60s
     then:
       - lambda: 'tick_heartbeat();'
