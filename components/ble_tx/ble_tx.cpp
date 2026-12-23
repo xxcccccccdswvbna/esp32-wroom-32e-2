@@ -12,9 +12,9 @@ void BLETx::send_hex(const std::string &hex) {
   j.command = split == std::string::npos ? hex : hex.substr(0, split);
   if (split != std::string::npos) j.end = hex.substr(split + 1);
   if (j.command.empty()) { ESP_LOGW(TAG, "empty command rejected"); return; }
-  if (queue_.size() >= 24) { ESP_LOGW(TAG, "queue full: command rejected"); return; }
+  if (queue_.size() + (state_ != State::IDLE ? 1U : 0U) >= 24) { ESP_LOGW(TAG, "queue full: command rejected"); return; }
   queue_.push_back(std::move(j));
-  ESP_LOGI(TAG, "queued (%u waiting)", (unsigned)queue_.size());
+  ESP_LOGD(TAG, "queued (%u waiting)", (unsigned)queue_.size());
   pump_();
 }
 void BLETx::loop() {
