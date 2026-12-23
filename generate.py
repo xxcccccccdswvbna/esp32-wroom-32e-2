@@ -974,9 +974,25 @@ def main():
         emit_release_body(boards, mesh)
         return
 
-    # 0) 真正生成配置时才补齐静态依赖文件(仓库缺哪个补哪个)。
-    #    诊断信息走 stderr, 保证 stdout 只有结构化输出, 便于 CI 解析。
+    # 0) BLE 发送核心与房间实体模板必须使用仓库中的真实文件。
+    #    这些文件已有持续演进的状态/缓冲区实现，禁止用 generate.py 内旧快照静默补回。
+    required_static = (
+        'templates/room.yaml',
+        'components/ble_tx/__init__.py',
+        'components/ble_tx/ble_tx.cpp',
+        'components/ble_tx/ble_tx.h',
+    )
+    missing_static = [p for p in required_static if not os.path.isfile(p)]
+    if missing_static:
+        raise SystemExit(
+            '[ERROR] 缺少关键源码文件，已停止生成，禁止恢复过期内嵌副本: '
+            + ', '.join(missing_static)
+        )
+
+    # 其余低风险静态依赖仍保留自动补齐能力；诊断信息走 stderr。
     for rel, lines in EMBEDDED_STATIC.items():
+        if rel in required_static:
+            continue
         if ensure_file(rel, lines):
             print(f"  restored missing file: {rel}", file=sys.stderr)
 
