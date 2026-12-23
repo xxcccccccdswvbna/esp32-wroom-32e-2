@@ -89,7 +89,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          BUILD_TIME="$(TZ=Asia/Shanghai date +'%Y-%m-%d %H:%M:%S CST')"
+          BUILD_TIME="$(TZ=Asia/Shanghai date +'%Y-%m-%d %H:%M:%S 北京时间 (UTC+8)')"
           BUILD_VERSION="v${{ github.run_number }}"
           test -f "${{ matrix.config }}"
           sed -i "s|build_time: .*|build_time: \"$BUILD_TIME\"|" "${{ matrix.config }}"
@@ -167,7 +167,7 @@ jobs:
           | Commit | ` ${{ github.sha }} ` |
           | 构建版本 | v${{ github.run_number }} |
           | 构建编号 | ${{ github.run_number }} |
-          | 构建时间 | $(TZ=Asia/Shanghai date +'%Y-%m-%d %H:%M:%S CST') |
+          | 构建时间 | $(TZ=Asia/Shanghai date +'%Y-%m-%d %H:%M:%S 北京时间 (UTC+8)') |
 
           > `.bin`：OTA 在线升级；`.factory.bin`：首次 USB/串口烧录
           EOF
