@@ -224,31 +224,23 @@ globals:
     type: bool
     restore_value: no
     initial_value: 'false'
-  # KEY2 五连击窗口与非阻塞重启闪烁状态
+  # KEY2 五连击：相邻短按间隔窗口；重启提示为 8 个完整亮灭周期。
   - id: key2_tap_count
     type: int
     restore_value: no
     initial_value: '0'
-  - id: key2_tap_window_start
+  - id: key2_last_tap_ms
     type: uint32_t
     restore_value: no
     initial_value: '0'
-  - id: key2_reboot_pending
+  - id: led_reboot_active
     type: bool
     restore_value: no
     initial_value: 'false'
-  - id: key2_reboot_toggle_count
-    type: int
-    restore_value: no
-    initial_value: '0'
-  - id: key2_reboot_last_toggle
+  - id: led_reboot_start_ms
     type: uint32_t
     restore_value: no
     initial_value: '0'
-  - id: key2_reboot_led_on
-    type: bool
-    restore_value: no
-    initial_value: 'false'
   {% endif %}
 
 # ===================== 巴法云 MQTT =====================
@@ -314,22 +306,29 @@ interval:
           const bool online = id(ha_status).state;
           id(led_ha_online) = online;
           bool want_b = false, want_w = false;
-          if (id(key2_reboot_pending)) {
-            if ((uint32_t)(now - id(key2_reboot_last_toggle)) >= 150U) {
-              id(key2_reboot_last_toggle) = now;
-              id(key2_reboot_led_on) = !id(key2_reboot_led_on);
-              id(key2_reboot_toggle_count)++;
-              if (id(key2_reboot_led_on)) id(blue_led).turn_on().perform();
-              else id(blue_led).turn_off().perform();
-              last_b = id(key2_reboot_led_on);
-              if (id(key2_reboot_toggle_count) >= 8) {
-                id(key2_reboot_pending) = false;
-                id(blue_led).turn_off().perform();
-                last_b = false;
-                App.safe_reboot();
-              }
+          if (id(led_reboot_active)) {
+            const uint32_t elapsed = (uint32_t)(now - id(led_reboot_start_ms));
+            // 150ms 半周期 × 16 段 = 8 个完整亮灭周期；100ms tick 按时间戳取相位。
+            if (elapsed >= 2400U) {
+              if (last_b) id(blue_led).turn_off().perform();
+              if (last_w) id(white_led).turn_off().perform();
+              last_b = false;
+              last_w = false;
+              id(led_reboot_active) = false;
+              App.safe_reboot();
+              return;
             }
-            // 重启提示期间由此状态机独占 LED，其他反馈不覆盖闪烁。
+            const bool reboot_blue_on = ((elapsed / 150U) % 2U) == 0U;
+            if (reboot_blue_on != last_b) {
+              if (reboot_blue_on) id(blue_led).turn_on().perform();
+              else id(blue_led).turn_off().perform();
+              last_b = reboot_blue_on;
+            }
+            if (last_w) {
+              id(white_led).turn_off().perform();
+              last_w = false;
+            }
+            // 重启动画优先级最高，不允许按键反馈或离线慢闪覆盖。
             return;
           }
           if (fb) {
@@ -466,22 +465,26 @@ binary_sensor:
         then:  # 短按: 亮度加 + 5连击安全重启 (反馈: 蓝闪)
           - lambda: |-
               static uint8_t br = 50;
-              br = br < 100 ? br + 10 : 100; mesh_brightness(id(cur_mesh_light), br);
-              id(led_fb_color) = 1; id(led_fb_until) = millis() + 800;
+              br = br < 100 ? br + 10 : 100;
+              mesh_brightness(id(cur_mesh_light), br);
               const uint32_t now = millis();
+              // 首次短按只建立窗口；之后每次均与上一次短按比较，避免上电后误累计。
               if (id(key2_tap_count) == 0 ||
-                  (uint32_t)(now - id(key2_tap_window_start)) > 5000U) {
+                  (uint32_t)(now - id(key2_last_tap_ms)) >= 5000U) {
                 id(key2_tap_count) = 1;
-                id(key2_tap_window_start) = now;
               } else {
                 id(key2_tap_count)++;
               }
+              id(key2_last_tap_ms) = now;
               if (id(key2_tap_count) >= 5) {
                 id(key2_tap_count) = 0;
-                id(key2_reboot_pending) = true;
-                id(key2_reboot_toggle_count) = 0;
-                id(key2_reboot_last_toggle) = now;
-                id(key2_reboot_led_on) = false;
+                id(led_reboot_active) = true;
+                id(led_reboot_start_ms) = now;
+                id(led_fb_color) = 0;
+                id(led_fb_until) = 0;
+              } else {
+                id(led_fb_color) = 1;
+                id(led_fb_until) = now + 800;
               }
 
   # KEY3 GPIO32: 短按=切下一个美的房间 / 双击=当前房间灯开关 / 长按=当前房间风扇开关
@@ -579,14 +582,7 @@ sensor:
       - lambda: return min(max(2*(x+100.0),0.0),100.0);
     unit_of_measurement: "%"
     accuracy_decimals: 0
-  # BLE 发送队列诊断：累计值与峰值，用于 HA 观察 Mesh/Midea 负载。
-  - platform: template
-    name: "Mesh Sent"
-    lambda: 'return id(tx).mesh_sent();'
-    update_interval: 5s
-    accuracy_decimals: 0
-    state_class: total_increasing
-    entity_category: diagnostic
+
   - platform: template
     name: "Midea Sent"
     lambda: 'return id(tx).midea_sent();'
