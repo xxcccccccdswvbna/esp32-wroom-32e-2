@@ -98,21 +98,21 @@ api:
         - lambda: |-
             if (room < 0 || room >= DEVICE_COUNT) return;
             g_devices[room].light_on = is_on;
-            ble_queue_add(is_on ? g_devices[room].cmd_light_on() : g_devices[room].cmd_light_off(), 0);
+            ble_queue_add(is_on ? g_devices[room].cmd_light_on() : g_devices[room].cmd_light_off());
     - service: midea_brightness
       variables: { room: int, pct: int }
       then:
         - lambda: |-
             if (room < 0 || room >= DEVICE_COUNT) return;
             g_devices[room].brightness = (uint8_t) pct; g_devices[room].light_on = true;
-            ble_queue_add(g_devices[room].cmd_brightness((uint8_t) pct), 0);
+            ble_queue_add(g_devices[room].cmd_brightness((uint8_t) pct));
     - service: midea_color_temp
       variables: { room: int, kelvin: int }
       then:
         - lambda: |-
             if (room < 0 || room >= DEVICE_COUNT) return;
             g_devices[room].color_temp = (uint16_t) kelvin;
-            ble_queue_add(g_devices[room].cmd_color_temp((uint16_t) kelvin), 0);
+            ble_queue_add(g_devices[room].cmd_color_temp((uint16_t) kelvin));
     - service: midea_fan
       variables: { room: int, is_on: bool, speed: int }
       then:
@@ -120,7 +120,7 @@ api:
             if (room < 0 || room >= DEVICE_COUNT) return;
             g_devices[room].fan_on = is_on;
             if (speed >= 1 && speed <= 6) g_devices[room].fan_speed = (uint8_t) speed;
-            ble_queue_add(is_on ? g_devices[room].cmd_fan_on() : g_devices[room].cmd_fan_off(), 0);
+            ble_queue_add(is_on ? g_devices[room].cmd_fan_on() : g_devices[room].cmd_fan_off());
     # ---- 原始 PDU 透传 (兼容旧 HA 集成 esphome_xiaomi_mesh) ----
     # 集成传入纯 net_pdu，这里补 0x2A AD 头再交给 ble_tx
     - service: send_mesh_pdu
@@ -228,9 +228,6 @@ esp32_ble_tracker:
 
 # ===================== 定时任务 =====================
 interval:
-  - interval: 50ms
-    then:
-      - lambda: 'tick_ble_queue();'
   - interval: 60s
     then:
       - lambda: 'tick_heartbeat();'
