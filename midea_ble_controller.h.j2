@@ -102,13 +102,6 @@ struct MideaDevice {
     int color_temp = 4600;
     bool fan_on = false;
     int fan_speed = 1;
-    // HomLux feedback-only state fields; existing controls and commands stay unchanged.
-    int fan_timer_minutes = 0;
-    uint8_t device_model = 0;
-    bool model_known = false;
-    bool fan_nature = false;
-    bool fan_reverse = false;
-    bool fan_display_closed = false;
     uint32_t last_publish_ms = 0;
     std::string mac_str() const { return mac_bytes_to_str(mac); }
     std::string cmd_light_on() const { return midea_light_on(mac_str(), brightness, color_temp); }
@@ -179,40 +172,8 @@ static int parse_ble_device(const uint8_t* raw, size_t sz, int idx) {
         if (alt) { l=(mode==0x11||mode==0x13||mode==0x21||mode==0x33); f=(mode==0x12||mode==0x13||mode==0x20||mode==0x21||mode==0x32||mode==0x33); b=raw_to_percent(raw[i+11]); c=raw_to_kelvin(raw[i+12]); s=f?(raw[i+15]+1):0; }
         else { if(rem>=8)l=(raw[i+7]==0x01); if(rem>=13)b=raw_to_percent(raw[i+12]); if(rem>=14)c=raw_to_kelvin(raw[i+13]); if(rem>=17)f=(raw[i+16]&0x01)!=0; if(rem>=18&&f)s=raw[i+17]+1; }
         if(f&&(s<1||s>6)){int fs=0;if(rem>=16){int t=raw[i+15]+1;if(t>=1&&t<=6)fs=t;}if(fs==0&&rem>=18){int t=raw[i+17]+1;if(t>=1&&t<=6)fs=t;}s=(fs>=1&&fs<=6)?fs:1;}else if(!f)s=0;
-        // Supplement the original parser with HomLux model/status bytes.
-        // Keep the legacy light/fan decoding above intact.
-        bool status_changed = false;
-        if (sz >= 20 && (raw[0] >> 4) == 0x01 &&
-            memcmp(&raw[2], dev.mac, 6) == 0 && raw[8] >= 0x01 && raw[8] <= 0x07 &&
-            sz - 9 >= 11) {
-            const uint8_t model = raw[8];
-            const uint8_t *p = &raw[9];
-            if (!dev.model_known || dev.device_model != model) {
-                dev.device_model = model;
-                dev.model_known = true;
-                status_changed = true;
-            }
-            const bool supports_fan = (model == 0x02 || model == 0x03 || model == 0x06 || model == 0x07);
-            if (supports_fan) {
-                const int timer_minutes = (int(p[7]) << 8) | p[8];
-                const bool reverse = (p[9] & 0x02) != 0;
-                const bool nature = (p[9] & 0x04) != 0;
-                const bool display_closed = (p[9] & 0x10) != 0;
-                if (dev.fan_timer_minutes != timer_minutes) { dev.fan_timer_minutes = timer_minutes; status_changed = true; }
-                if (dev.fan_reverse != reverse) { dev.fan_reverse = reverse; status_changed = true; }
-                if (dev.fan_nature != nature) { dev.fan_nature = nature; status_changed = true; }
-                if (model == 0x02 && dev.fan_display_closed != display_closed) {
-                    dev.fan_display_closed = display_closed;
-                    status_changed = true;
-                }
-            }
-        }
         bool lc = dev.update_light(l, b, c); bool fc = dev.update_fan(f, s);
-        if (lc || fc || status_changed) {
-            device_publish_bemfa(dev);
-            if (g_sync_callback) g_sync_callback(idx, dev);
-            return idx;
-        }
+        if (lc || fc) { device_publish_bemfa(dev); if (g_sync_callback) g_sync_callback(idx, dev); return idx; }
         return -1;
     }
     return -1;
