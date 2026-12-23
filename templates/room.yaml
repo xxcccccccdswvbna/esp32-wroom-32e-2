@@ -65,7 +65,6 @@ number:
       - lambda: |-
           if (midea_device_offline(g_devices[${device_index}])) return;
           g_devices[${device_index}].brightness = (int)x;
-          if (midea_device_offline(g_devices[${device_index}])) return;
           g_devices[${device_index}].light_on = true;
           ble_queue_add(g_devices[${device_index}].cmd_brightness((int)x));
 
@@ -94,7 +93,6 @@ number:
       - lambda: |-
           if (midea_device_offline(g_devices[${device_index}])) return;
           g_devices[${device_index}].fan_speed = (int)x;
-          if (midea_device_offline(g_devices[${device_index}])) return;
           g_devices[${device_index}].fan_on = true;
           ble_queue_add(g_devices[${device_index}].cmd_fan_on());
 
