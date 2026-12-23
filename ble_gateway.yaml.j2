@@ -461,8 +461,9 @@ binary_sensor:
           - ON for at least 1.5s
         then:  # 长按: 当前美的房间风扇开关 (反馈: 蓝白双闪)
           - lambda: |-
-              auto &d = g_devices[id(cur_room)];
-              ble_queue_add(d.fan_on ? d.cmd_fan_off() : midea_fan_on(d.mac_str(), d.fan_speed < 1 ? 1 : d.fan_speed));
+              auto &d = g_devices[id(cur_room)]; d.fan_on = !d.fan_on;
+              if (d.fan_speed < 1) d.fan_speed = 1;
+              ble_queue_add(d.fan_on ? d.cmd_fan_on() : d.cmd_fan_off());
               id(led_fb_color) = 3; id(led_fb_until) = millis() + 800;
       - timing:
           - ON for at most 0.5s
@@ -471,8 +472,9 @@ binary_sensor:
           - OFF for at least 0.3s
         then:  # 双击: 当前美的房间灯开关 (反馈: 白闪)
           - lambda: |-
-              auto &d = g_devices[id(cur_room)];
-              ble_queue_add(d.light_on ? d.cmd_light_off() : d.cmd_light_on());
+              auto &d = g_devices[id(cur_room)]; d.light_on = !d.light_on;
+              if (d.brightness < 1) d.brightness = 50;
+              ble_queue_add(d.light_on ? d.cmd_light_on() : d.cmd_light_off());
               id(led_fb_color) = 2; id(led_fb_until) = millis() + 800;
       - timing:
           - ON for at most 0.5s
@@ -505,8 +507,8 @@ binary_sensor:
         then:  # 双击: 当前美的房间色温 2700 <-> 6500 (反馈: 白闪)
           - lambda: |-
               auto &d = g_devices[id(cur_room)];
-              const int next_ct = (d.color_temp >= 5000) ? 2700 : 6500;
-              ble_queue_add(d.cmd_color_temp(next_ct));
+              d.color_temp = (d.color_temp >= 5000) ? 2700 : 6500;
+              ble_queue_add(d.cmd_color_temp(d.color_temp));
               id(led_fb_color) = 2; id(led_fb_until) = millis() + 800;
       - timing:
           - ON for at most 0.5s
@@ -514,8 +516,9 @@ binary_sensor:
         then:  # 短按: 当前美的房间风速循环 (反馈: 蓝闪)
           - lambda: |-
               auto &d = g_devices[id(cur_room)];
-              const int next_speed = d.fan_speed >= 6 ? 1 : d.fan_speed + 1;
-              ble_queue_add(midea_fan_on(d.mac_str(), next_speed));
+              d.fan_speed = d.fan_speed >= 6 ? 1 : d.fan_speed + 1;
+              d.fan_on = true;
+              ble_queue_add(d.cmd_fan_on());
               id(led_fb_color) = 1; id(led_fb_until) = millis() + 800;
 {% endif %}
 
