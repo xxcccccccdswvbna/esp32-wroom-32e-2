@@ -92,8 +92,6 @@ inline std::string midea_fan_delay(const std::string &mac, int hours) {
     }
     return midea_build_cmd(mac, {cmd}, 4, 8);
 }
-inline std::string midea_light_scene_bright(const std::string &mac) { return midea_build_cmd(mac, {0x5B, 0xFF, 0xFF}, 2, 4); }
-inline std::string midea_light_scene_soft(const std::string &mac) { return midea_build_cmd(mac, {0x5B, 0x7F}, 2, 4); }
 
 // ================================================================
 //                    2. 辅助函数 & 设备模型
@@ -271,8 +269,7 @@ static void handle_light_mqtt(int idx, const std::string& p) {
             int ct = std::stoi(r.substr(pos + 1));
             if (ct >= 2700 && ct <= 6500) ble_queue_add(midea_light_color_temp(dev.mac_str(), ct));
         }
-    } else if (p == "bright") ble_queue_add(midea_light_scene_bright(dev.mac_str()));
-    else if (p == "soft") ble_queue_add(midea_light_scene_soft(dev.mac_str()));
+    }
     // 设备状态仅在收到下一帧真实 BLE 广播后同步。
 }
 

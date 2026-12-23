@@ -137,13 +137,3 @@ button:
     id: ${room_id}_display_toggle
     on_press:
       - lambda: 'ble_queue_add(midea_display_toggle(g_devices[${device_index}].mac_str()));'
-  - platform: template
-    name: "${room_name}明亮模式 ${room_id}_BrightScene"
-    id: ${room_id}_bright_scene
-    on_press:
-      - lambda: 'ble_queue_add(midea_light_scene_bright(g_devices[${device_index}].mac_str()));'
-  - platform: template
-    name: "${room_name}柔和模式 ${room_id}_SoftScene"
-    id: ${room_id}_soft_scene
-    on_press:
-      - lambda: 'ble_queue_add(midea_light_scene_soft(g_devices[${device_index}].mac_str()));'

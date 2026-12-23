@@ -173,13 +173,6 @@ api:
         - lambda: |-
             if (room < 0 || room >= DEVICE_COUNT || hours < 0 || hours > 6) return;
             ble_queue_add(midea_fan_delay(g_devices[room].mac_str(), hours));
-    - service: midea_light_scene
-      variables: { room: int, scene: string }
-      then:
-        - lambda: |-
-            if (room < 0 || room >= DEVICE_COUNT) return;
-            if (scene == "bright") ble_queue_add(midea_light_scene_bright(g_devices[room].mac_str()));
-            else if (scene == "soft") ble_queue_add(midea_light_scene_soft(g_devices[room].mac_str()));
     # ---- 原始 PDU 透传 (兼容旧 HA 集成 esphome_xiaomi_mesh) ----
     # 集成传入纯 net_pdu，这里补 0x2A AD 头再交给 ble_tx
     - service: send_mesh_pdu
