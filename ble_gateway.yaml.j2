@@ -49,21 +49,14 @@ esphome:
                           id({{ dev.id }}_fan_timer_minutes).publish_state(dev.fan_timer_minutes);
                           id({{ dev.id }}_fan_timer_h).publish_state((dev.fan_timer_minutes + 59) / 60);
                       }
-                  } else {
+                  } else if (dev.ever_seen) {
+                      // Only binary_sensor entities derive from StatefulEntityBase
+                      // and support invalidate_state() in ESPHome. Clear reported
+                      // on/off states so HA shows UNKNOWN after the device is offline.
                       id({{ dev.id }}_light_on).invalidate_state();
                       id({{ dev.id }}_fan_on).invalidate_state();
-                      id({{ dev.id }}_light_sw).invalidate_state();
-                      id({{ dev.id }}_fan_sw).invalidate_state();
-                      id({{ dev.id }}_brt).invalidate_state();
-                      id({{ dev.id }}_ct).invalidate_state();
-                      id({{ dev.id }}_spd).invalidate_state();
-                      id({{ dev.id }}_brt_n).invalidate_state();
-                      id({{ dev.id }}_ct_n).invalidate_state();
-                      id({{ dev.id }}_spd_n).invalidate_state();
                       id({{ dev.id }}_fan_reverse).invalidate_state();
                       id({{ dev.id }}_fan_nature).invalidate_state();
-                      id({{ dev.id }}_fan_timer_minutes).invalidate_state();
-                      id({{ dev.id }}_fan_timer_h).invalidate_state();
                   }
               } {% if not loop.last %}else {% endif %}
               {% endfor %}
