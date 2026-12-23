@@ -8,6 +8,15 @@ binary_sensor:
     name: "${room_name}风扇状态 ${room_id}_FanOn"
     id: ${room_id}_fan_on
     device_class: running
+  - platform: template
+    name: "${room_name}自然风状态 ${room_id}_FanNatureState"
+    id: ${room_id}_fan_nature_state
+  - platform: template
+    name: "${room_name}反转状态 ${room_id}_FanReverseState"
+    id: ${room_id}_fan_reverse_state
+  - platform: template
+    name: "${room_name}屏显关闭状态 ${room_id}_FanDisplayClosed"
+    id: ${room_id}_fan_display_closed
 
 switch:
   - platform: template
@@ -98,3 +107,8 @@ sensor:
   - platform: template
     name: "${room_name}风速反馈 ${room_id}_Spd"
     id: ${room_id}_spd
+  - platform: template
+    name: "${room_name}风扇定时剩余分钟 ${room_id}_FanTimerRemaining"
+    id: ${room_id}_fan_timer_remaining
+    unit_of_measurement: "min"
+    accuracy_decimals: 0
