@@ -465,7 +465,7 @@ binary_sensor:
           - OFF for at least 0.3s
         then:  # 短按: 亮度加 + 5连击安全重启 (反馈: 蓝闪)
           - lambda: |-
-              static int tap = 0; static uint8_t br = 50;
+              static uint8_t br = 50;
               br = br < 100 ? br + 10 : 100; mesh_brightness(id(cur_mesh_light), br);
               id(led_fb_color) = 1; id(led_fb_until) = millis() + 800;
               const uint32_t now = millis();
