@@ -31,22 +31,45 @@ esphome:
               {% for dev in devices %}
               if (idx == {{ loop.index0 }}) {
                   if (dev.online) {
-                      id({{ dev.id }}_light_on).publish_state(dev.light_on); id({{ dev.id }}_fan_on).publish_state(dev.fan_on);
+                      id({{ dev.id }}_light_on).publish_state(dev.light_on);
+                      id({{ dev.id }}_fan_on).publish_state(dev.fan_on);
+                      id({{ dev.id }}_light_sw).publish_state(dev.light_on);
+                      id({{ dev.id }}_fan_sw).publish_state(dev.fan_on);
+                      id({{ dev.id }}_brt).publish_state(dev.brightness);
+                      id({{ dev.id }}_ct).publish_state(dev.color_temp);
+                      id({{ dev.id }}_spd).publish_state(dev.fan_speed);
+                      id({{ dev.id }}_brt_n).publish_state(dev.brightness);
+                      id({{ dev.id }}_ct_n).publish_state(dev.color_temp);
+                      id({{ dev.id }}_spd_n).publish_state(dev.fan_speed);
+                      if (dev.fan_extra_valid) {
+                          id({{ dev.id }}_fan_reverse).publish_state(dev.fan_reverse);
+                          id({{ dev.id }}_fan_nature).publish_state(dev.fan_nature);
+                          id({{ dev.id }}_display_closed).publish_state(dev.display_closed);
+                      }
+                      if (dev.fan_timer_valid) {
+                          id({{ dev.id }}_fan_timer_minutes).publish_state(dev.fan_timer_minutes);
+                          id({{ dev.id }}_fan_timer_h).publish_state((dev.fan_timer_minutes + 59) / 60);
+                      }
                   } else if (dev.ever_seen) {
-                      id({{ dev.id }}_light_on).invalidate_state(); id({{ dev.id }}_fan_on).invalidate_state();
+                      id({{ dev.id }}_light_on).invalidate_state();
+                      id({{ dev.id }}_fan_on).invalidate_state();
+                      id({{ dev.id }}_light_sw).invalidate_state();
+                      id({{ dev.id }}_fan_sw).invalidate_state();
+                      id({{ dev.id }}_brt).invalidate_state();
+                      id({{ dev.id }}_ct).invalidate_state();
+                      id({{ dev.id }}_spd).invalidate_state();
+                      id({{ dev.id }}_brt_n).invalidate_state();
+                      id({{ dev.id }}_ct_n).invalidate_state();
+                      id({{ dev.id }}_spd_n).invalidate_state();
+                      id({{ dev.id }}_fan_reverse).invalidate_state();
+                      id({{ dev.id }}_fan_nature).invalidate_state();
+                      id({{ dev.id }}_display_closed).invalidate_state();
+                      id({{ dev.id }}_fan_timer_minutes).invalidate_state();
+                      id({{ dev.id }}_fan_timer_h).invalidate_state();
                   }
-                  id({{ dev.id }}_brt).publish_state(dev.brightness); id({{ dev.id }}_ct).publish_state(dev.color_temp); id({{ dev.id }}_spd).publish_state(dev.fan_speed);
-                  id({{ dev.id }}_brt_n).publish_state(dev.brightness); id({{ dev.id }}_ct_n).publish_state(dev.color_temp); id({{ dev.id }}_spd_n).publish_state(dev.fan_speed);
-                  id({{ dev.id }}_light_sw).publish_state(dev.light_on); id({{ dev.id }}_fan_sw).publish_state(dev.fan_on);
-                  id({{ dev.id }}_online).publish_state(dev.online);
-                  id({{ dev.id }}_presence).publish_state(dev.online ? (dev.light_on ? "在线 · 有光" : "在线 · 无光") : (dev.ever_seen ? "离线 · 灯光状态未知" : "等待首次广播"));
               } {% if not loop.last %}else {% endif %}
               {% endfor %}
           });
-          {% for dev in devices %}
-          id({{ dev.id }}_online).publish_state(false);
-          id({{ dev.id }}_presence).publish_state("等待首次广播");
-          {% endfor %}
           // 小米 Mesh 本地引擎: 注入发送函数 + 配置密钥/身份
           mesh_set_sender([](const std::string &hex) { id(tx).send_mesh_hex(hex); });
           g_mesh.configure(MESH_NET_KEY, MESH_APP_KEY, MESH_SRC_ADDR, MESH_IV_INDEX, MESH_SEQ_START);
@@ -107,34 +130,56 @@ api:
       then:
         - lambda: |-
             if (room < 0 || room >= DEVICE_COUNT) return;
-            if (midea_device_offline(g_devices[room])) return;
-            g_devices[room].light_on = is_on;
             ble_queue_add(is_on ? g_devices[room].cmd_light_on() : g_devices[room].cmd_light_off());
     - service: midea_brightness
       variables: { room: int, pct: int }
       then:
         - lambda: |-
             if (room < 0 || room >= DEVICE_COUNT) return;
-            if (midea_device_offline(g_devices[room])) return;
-            g_devices[room].brightness = (uint8_t) pct; g_devices[room].light_on = true;
-            ble_queue_add(g_devices[room].cmd_brightness((uint8_t) pct));
+            ble_queue_add(g_devices[room].cmd_brightness(pct));
     - service: midea_color_temp
       variables: { room: int, kelvin: int }
       then:
         - lambda: |-
             if (room < 0 || room >= DEVICE_COUNT) return;
-            if (midea_device_offline(g_devices[room])) return;
-            g_devices[room].color_temp = (uint16_t) kelvin;
-            ble_queue_add(g_devices[room].cmd_color_temp((uint16_t) kelvin));
+            ble_queue_add(g_devices[room].cmd_color_temp(kelvin));
     - service: midea_fan
       variables: { room: int, is_on: bool, speed: int }
       then:
         - lambda: |-
             if (room < 0 || room >= DEVICE_COUNT) return;
-            if (midea_device_offline(g_devices[room])) return;
-            g_devices[room].fan_on = is_on;
-            if (speed >= 1 && speed <= 6) g_devices[room].fan_speed = (uint8_t) speed;
-            ble_queue_add(is_on ? g_devices[room].cmd_fan_on() : g_devices[room].cmd_fan_off());
+            ble_queue_add(is_on ? midea_fan_on(g_devices[room].mac_str(), speed) : g_devices[room].cmd_fan_off());
+    - service: midea_fan_reverse
+      variables: { room: int }
+      then:
+        - lambda: |-
+            if (room < 0 || room >= DEVICE_COUNT) return;
+            ble_queue_add(midea_fan_reverse(g_devices[room].mac_str()));
+    - service: midea_fan_nature
+      variables: { room: int }
+      then:
+        - lambda: |-
+            if (room < 0 || room >= DEVICE_COUNT) return;
+            ble_queue_add(midea_fan_nature(g_devices[room].mac_str()));
+    - service: midea_display_toggle
+      variables: { room: int }
+      then:
+        - lambda: |-
+            if (room < 0 || room >= DEVICE_COUNT) return;
+            ble_queue_add(midea_display_toggle(g_devices[room].mac_str()));
+    - service: midea_fan_timer
+      variables: { room: int, hours: int }
+      then:
+        - lambda: |-
+            if (room < 0 || room >= DEVICE_COUNT || hours < 0 || hours > 6) return;
+            ble_queue_add(midea_fan_delay(g_devices[room].mac_str(), hours));
+    - service: midea_light_scene
+      variables: { room: int, scene: string }
+      then:
+        - lambda: |-
+            if (room < 0 || room >= DEVICE_COUNT) return;
+            if (scene == "bright") ble_queue_add(midea_light_scene_bright(g_devices[room].mac_str()));
+            else if (scene == "soft") ble_queue_add(midea_light_scene_soft(g_devices[room].mac_str()));
     # ---- 原始 PDU 透传 (兼容旧 HA 集成 esphome_xiaomi_mesh) ----
     # 集成传入纯 net_pdu，这里补 0x2A AD 头再交给 ble_tx
     - service: send_mesh_pdu
@@ -416,9 +461,8 @@ binary_sensor:
           - ON for at least 1.5s
         then:  # 长按: 当前美的房间风扇开关 (反馈: 蓝白双闪)
           - lambda: |-
-              auto &d = g_devices[id(cur_room)]; d.fan_on = !d.fan_on;
-              if (d.fan_speed < 1) d.fan_speed = 1;
-              ble_queue_add(d.fan_on ? d.cmd_fan_on() : d.cmd_fan_off());
+              auto &d = g_devices[id(cur_room)];
+              ble_queue_add(d.fan_on ? d.cmd_fan_off() : midea_fan_on(d.mac_str(), d.fan_speed < 1 ? 1 : d.fan_speed));
               id(led_fb_color) = 3; id(led_fb_until) = millis() + 800;
       - timing:
           - ON for at most 0.5s
@@ -427,9 +471,8 @@ binary_sensor:
           - OFF for at least 0.3s
         then:  # 双击: 当前美的房间灯开关 (反馈: 白闪)
           - lambda: |-
-              auto &d = g_devices[id(cur_room)]; d.light_on = !d.light_on;
-              if (d.brightness < 1) d.brightness = 50;
-              ble_queue_add(d.light_on ? d.cmd_light_on() : d.cmd_light_off());
+              auto &d = g_devices[id(cur_room)];
+              ble_queue_add(d.light_on ? d.cmd_light_off() : d.cmd_light_on());
               id(led_fb_color) = 2; id(led_fb_until) = millis() + 800;
       - timing:
           - ON for at most 0.5s
@@ -462,8 +505,8 @@ binary_sensor:
         then:  # 双击: 当前美的房间色温 2700 <-> 6500 (反馈: 白闪)
           - lambda: |-
               auto &d = g_devices[id(cur_room)];
-              d.color_temp = (d.color_temp >= 5000) ? 2700 : 6500;
-              ble_queue_add(d.cmd_color_temp(d.color_temp));
+              const int next_ct = (d.color_temp >= 5000) ? 2700 : 6500;
+              ble_queue_add(d.cmd_color_temp(next_ct));
               id(led_fb_color) = 2; id(led_fb_until) = millis() + 800;
       - timing:
           - ON for at most 0.5s
@@ -471,9 +514,8 @@ binary_sensor:
         then:  # 短按: 当前美的房间风速循环 (反馈: 蓝闪)
           - lambda: |-
               auto &d = g_devices[id(cur_room)];
-              d.fan_speed = d.fan_speed >= 6 ? 1 : d.fan_speed + 1;
-              d.fan_on = true;
-              ble_queue_add(d.cmd_fan_on());
+              const int next_speed = d.fan_speed >= 6 ? 1 : d.fan_speed + 1;
+              ble_queue_add(midea_fan_on(d.mac_str(), next_speed));
               id(led_fb_color) = 1; id(led_fb_until) = millis() + 800;
 {% endif %}
 

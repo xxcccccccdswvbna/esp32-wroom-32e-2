@@ -1,4 +1,5 @@
 # templates/room.yaml
+# 状态仅由真实 BLE 广播回填；控制命令不提前修改状态缓存。
 binary_sensor:
   - platform: template
     name: "${room_name}灯光状态 ${room_id}_LightOn"
@@ -9,9 +10,14 @@ binary_sensor:
     id: ${room_id}_fan_on
     device_class: running
   - platform: template
-    name: "${room_name}设备在线 ${room_id}_Online"
-    id: ${room_id}_online
-    device_class: connectivity
+    name: "${room_name}风扇反转状态 ${room_id}_FanReverse"
+    id: ${room_id}_fan_reverse
+  - platform: template
+    name: "${room_name}自然风状态 ${room_id}_FanNature"
+    id: ${room_id}_fan_nature
+  - platform: template
+    name: "${room_name}屏显关闭状态 ${room_id}_DisplayClosed"
+    id: ${room_id}_display_closed
 
 switch:
   - platform: template
@@ -19,38 +25,20 @@ switch:
     id: ${room_id}_light_sw
     icon: mdi:ceiling-light
     optimistic: false
-    restore_mode: RESTORE_DEFAULT_OFF
     turn_on_action:
-      - lambda: |-
-          if (midea_device_offline(g_devices[${device_index}])) return;
-          g_devices[${device_index}].light_on = true;
-          if (g_devices[${device_index}].brightness < 1) g_devices[${device_index}].brightness = 50;
-          ble_queue_add(g_devices[${device_index}].cmd_light_on());
+      - lambda: 'ble_queue_add(g_devices[${device_index}].cmd_light_on());'
     turn_off_action:
-      - lambda: |-
-          if (midea_device_offline(g_devices[${device_index}])) return;
-          g_devices[${device_index}].light_on = false;
-          ble_queue_add(g_devices[${device_index}].cmd_light_off());
-    lambda: 'return g_devices[${device_index}].light_on;'
+      - lambda: 'ble_queue_add(g_devices[${device_index}].cmd_light_off());'
 
   - platform: template
     name: "${room_name}风扇开关 ${room_id}_FanSw"
     id: ${room_id}_fan_sw
     icon: mdi:fan
     optimistic: false
-    restore_mode: RESTORE_DEFAULT_OFF
     turn_on_action:
-      - lambda: |-
-          if (midea_device_offline(g_devices[${device_index}])) return;
-          g_devices[${device_index}].fan_on = true;
-          if (g_devices[${device_index}].fan_speed < 1) g_devices[${device_index}].fan_speed = 1;
-          ble_queue_add(g_devices[${device_index}].cmd_fan_on());
+      - lambda: 'ble_queue_add(g_devices[${device_index}].cmd_fan_on());'
     turn_off_action:
-      - lambda: |-
-          if (midea_device_offline(g_devices[${device_index}])) return;
-          g_devices[${device_index}].fan_on = false;
-          ble_queue_add(g_devices[${device_index}].cmd_fan_off());
-    lambda: 'return g_devices[${device_index}].fan_on;'
+      - lambda: 'ble_queue_add(g_devices[${device_index}].cmd_fan_off());'
 
 number:
   - platform: template
@@ -62,11 +50,7 @@ number:
     unit_of_measurement: "%"
     icon: mdi:brightness-percent
     set_action:
-      - lambda: |-
-          if (midea_device_offline(g_devices[${device_index}])) return;
-          g_devices[${device_index}].brightness = (int)x;
-          g_devices[${device_index}].light_on = true;
-          ble_queue_add(g_devices[${device_index}].cmd_brightness((int)x));
+      - lambda: 'ble_queue_add(g_devices[${device_index}].cmd_brightness((int)x));'
 
   - platform: template
     name: "${room_name}色温设置 ${room_id}_ColorTemp"
@@ -77,10 +61,7 @@ number:
     unit_of_measurement: "K"
     icon: mdi:thermometer
     set_action:
-      - lambda: |-
-          if (midea_device_offline(g_devices[${device_index}])) return;
-          g_devices[${device_index}].color_temp = (int)x;
-          ble_queue_add(g_devices[${device_index}].cmd_color_temp((int)x));
+      - lambda: 'ble_queue_add(g_devices[${device_index}].cmd_color_temp((int)x));'
 
   - platform: template
     name: "${room_name}风速设置 ${room_id}_FanSpeed"
@@ -90,11 +71,18 @@ number:
     step: 1
     icon: mdi:fan-speed-1
     set_action:
-      - lambda: |-
-          if (midea_device_offline(g_devices[${device_index}])) return;
-          g_devices[${device_index}].fan_speed = (int)x;
-          g_devices[${device_index}].fan_on = true;
-          ble_queue_add(g_devices[${device_index}].cmd_fan_on());
+      - lambda: 'ble_queue_add(midea_fan_on(g_devices[${device_index}].mac_str(), (int)x));'
+
+  - platform: template
+    name: "${room_name}风扇定时 ${room_id}_FanTimer"
+    id: ${room_id}_fan_timer_h
+    min_value: 0
+    max_value: 6
+    step: 1
+    unit_of_measurement: "h"
+    icon: mdi:timer-outline
+    set_action:
+      - lambda: 'ble_queue_add(midea_fan_delay(g_devices[${device_index}].mac_str(), (int)x));'
 
 sensor:
   - platform: template
@@ -109,9 +97,35 @@ sensor:
   - platform: template
     name: "${room_name}风速反馈 ${room_id}_Spd"
     id: ${room_id}_spd
-
-text_sensor:
   - platform: template
-    name: "${room_name}设备反馈 ${room_id}_Presence"
-    id: ${room_id}_presence
-    update_interval: never
+    name: "${room_name}风扇定时剩余分钟 ${room_id}_TimerMinutes"
+    id: ${room_id}_fan_timer_minutes
+    unit_of_measurement: "min"
+    accuracy_decimals: 0
+
+button:
+  - platform: template
+    name: "${room_name}风扇正反转切换 ${room_id}_FanDirectionToggle"
+    id: ${room_id}_fan_reverse_toggle
+    on_press:
+      - lambda: 'ble_queue_add(midea_fan_reverse(g_devices[${device_index}].mac_str()));'
+  - platform: template
+    name: "${room_name}自然风切换 ${room_id}_FanNatureToggle"
+    id: ${room_id}_fan_nature_toggle
+    on_press:
+      - lambda: 'ble_queue_add(midea_fan_nature(g_devices[${device_index}].mac_str()));'
+  - platform: template
+    name: "${room_name}屏显切换 ${room_id}_DisplayToggle"
+    id: ${room_id}_display_toggle
+    on_press:
+      - lambda: 'ble_queue_add(midea_display_toggle(g_devices[${device_index}].mac_str()));'
+  - platform: template
+    name: "${room_name}明亮模式 ${room_id}_BrightScene"
+    id: ${room_id}_bright_scene
+    on_press:
+      - lambda: 'ble_queue_add(midea_light_scene_bright(g_devices[${device_index}].mac_str()));'
+  - platform: template
+    name: "${room_name}柔和模式 ${room_id}_SoftScene"
+    id: ${room_id}_soft_scene
+    on_press:
+      - lambda: 'ble_queue_add(midea_light_scene_soft(g_devices[${device_index}].mac_str()));'
