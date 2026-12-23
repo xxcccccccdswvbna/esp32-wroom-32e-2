@@ -130,25 +130,17 @@ static void set_device_mac(int idx, const std::string& mac_str) {
 // ================================================================
 //                    3. 队列 & MQTT & BLE 解析
 // ================================================================
-struct BleQueueItem { std::string hex; uint32_t send_at; };
-static std::vector<BleQueueItem> g_ble_queue;
 static std::function<void(const std::string&)> g_ble_send_fn = nullptr;
 static std::function<void(const char*, const char*)> g_mqtt_pub_fn = nullptr;
 
 static void ble_set_send_function(std::function<void(const std::string&)> fn) { g_ble_send_fn = fn; }
 static void mqtt_set_publish_function(std::function<void(const char*, const char*)> fn) { g_mqtt_pub_fn = fn; }
 
-// 👇 修复：使用 millis() 并显式构造 BleQueueItem
-static void ble_queue_add(const std::string& hex, uint32_t delay_ms = 0) { 
-    g_ble_queue.push_back(BleQueueItem{hex, millis() + delay_ms}); 
-}
-
-// 👇 修复：使用 millis()
-static void ble_queue_process() { 
-    if (!g_ble_queue.empty() && millis() >= g_ble_queue[0].send_at && g_ble_send_fn) { 
-        g_ble_send_fn(g_ble_queue[0].hex); 
-        g_ble_queue.erase(g_ble_queue.begin()); 
-    } 
+// 美的命令直接进入 BLETx 共享 FIFO，与小米 Mesh 使用同一个发送调度器。
+// BLETx 会把 control/end 两帧作为同一个 Job 连续发送，避免被 Mesh 帧插入。
+static void ble_queue_add(const std::string& hex) {
+    if (hex.empty()) return;
+    if (g_ble_send_fn) g_ble_send_fn(hex);
 }
 
 // 👇 修复：使用 millis()
@@ -205,7 +197,6 @@ static void handle_fan_mqtt(int idx, const std::string& p) {
     device_publish_bemfa(dev); if (g_sync_callback) g_sync_callback(idx, dev);
 }
 
-static void tick_ble_queue() { ble_queue_process(); }
 
 // 👇 修复：使用 millis()
 static void tick_heartbeat() { 
