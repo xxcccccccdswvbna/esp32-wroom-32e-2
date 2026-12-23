@@ -20,11 +20,11 @@ switch:
       - lambda: |-
           g_devices[${device_index}].light_on = true;
           if (g_devices[${device_index}].brightness < 1) g_devices[${device_index}].brightness = 50;
-          ble_queue_add(g_devices[${device_index}].cmd_light_on(), 0);
+          ble_queue_add(g_devices[${device_index}].cmd_light_on()));
     turn_off_action:
       - lambda: |-
           g_devices[${device_index}].light_on = false;
-          ble_queue_add(g_devices[${device_index}].cmd_light_off(), 0);
+          ble_queue_add(g_devices[${device_index}].cmd_light_off()));
     lambda: 'return g_devices[${device_index}].light_on;'
 
   - platform: template
@@ -37,11 +37,11 @@ switch:
       - lambda: |-
           g_devices[${device_index}].fan_on = true;
           if (g_devices[${device_index}].fan_speed < 1) g_devices[${device_index}].fan_speed = 1;
-          ble_queue_add(g_devices[${device_index}].cmd_fan_on(), 0);
+          ble_queue_add(g_devices[${device_index}].cmd_fan_on()));
     turn_off_action:
       - lambda: |-
           g_devices[${device_index}].fan_on = false;
-          ble_queue_add(g_devices[${device_index}].cmd_fan_off(), 0);
+          ble_queue_add(g_devices[${device_index}].cmd_fan_off()));
     lambda: 'return g_devices[${device_index}].fan_on;'
 
 number:
@@ -57,7 +57,7 @@ number:
       - lambda: |-
           g_devices[${device_index}].brightness = (int)x;
           g_devices[${device_index}].light_on = true;
-          ble_queue_add(g_devices[${device_index}].cmd_brightness((int)x), 0);
+          ble_queue_add(g_devices[${device_index}].cmd_brightness((int)x)));
 
   - platform: template
     name: "${room_name}色温设置 ${room_id}_ColorTemp"
@@ -70,7 +70,7 @@ number:
     set_action:
       - lambda: |-
           g_devices[${device_index}].color_temp = (int)x;
-          ble_queue_add(g_devices[${device_index}].cmd_color_temp((int)x), 0);
+          ble_queue_add(g_devices[${device_index}].cmd_color_temp((int)x)));
 
   - platform: template
     name: "${room_name}风速设置 ${room_id}_FanSpeed"
@@ -83,7 +83,7 @@ number:
       - lambda: |-
           g_devices[${device_index}].fan_speed = (int)x;
           g_devices[${device_index}].fan_on = true;
-          ble_queue_add(g_devices[${device_index}].cmd_fan_on(), 0);
+          ble_queue_add(g_devices[${device_index}].cmd_fan_on()));
 
 sensor:
   - platform: template
