@@ -340,9 +340,7 @@ EMBEDDED_TEMPLATES = {
         "              if (idx == {{ loop.index0 }}) {\n"
         "                  if (dev.online) {\n"
         "                      id({{ dev.id }}_light_on).publish_state(dev.light_on); id({{ dev.id }}_fan_on).publish_state(dev.fan_on);\n"
-        "                  } else if (dev.ever_seen) {\n"
-        "                      id({{ dev.id }}_light_on).invalidate_state(); id({{ dev.id }}_fan_on).invalidate_state();\n"
-        "                  }\n"
+
         "                  id({{ dev.id }}_brt).publish_state(dev.brightness); id({{ dev.id }}_ct).publish_state(dev.color_temp); id({{ dev.id }}_spd).publish_state(dev.fan_speed);\n"
         "                  id({{ dev.id }}_brt_n).publish_state(dev.brightness); id({{ dev.id }}_ct_n).publish_state(dev.color_temp); id({{ dev.id }}_spd_n).publish_state(dev.fan_speed);\n"
         "                  id({{ dev.id }}_light_sw).publish_state(dev.light_on); id({{ dev.id }}_fan_sw).publish_state(dev.fan_on);\n"
