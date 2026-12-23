@@ -325,7 +325,7 @@ static void handle_light_mqtt(int idx, const std::string& p) {
             if (!parse_mqtt_int(end + 1, parsed_ct) || parsed_ct < 2700 || parsed_ct > 6500) return;
             color_temp = parsed_ct;
         } else if (*end != '\0') return;
-        ble_queue_add(midea_light_brightness(dev.mac_str(), (int)brightness, color_temp));
+        ble_queue_add(midea_light_brightness(dev.mac_str(), (int)brightness, dev.color_temp));
         if (color_temp != dev.color_temp)
             ble_queue_add(midea_light_color_temp(dev.mac_str(), color_temp));
     }
