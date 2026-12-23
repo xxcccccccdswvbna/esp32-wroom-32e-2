@@ -89,10 +89,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          BUILD_TIME="$(date -u +'%Y-%m-%d %H:%M:%S UTC')"
+          BUILD_TIME="$(TZ=Asia/Shanghai date +'%Y-%m-%d %H:%M:%S CST')"
+          BUILD_VERSION="v${{ github.run_number }}"
           test -f "${{ matrix.config }}"
           sed -i "s|build_time: .*|build_time: \"$BUILD_TIME\"|" "${{ matrix.config }}"
+          sed -i "s|comment: .*|comment: \"\${project_name} - \${variant_name} - Version: $BUILD_VERSION - Build: $BUILD_TIME\"|" "${{ matrix.config }}"
           echo "build_time=$BUILD_TIME" >> "$GITHUB_ENV"
+          echo "build_version=$BUILD_VERSION" >> "$GITHUB_ENV"
 
       - name: Compile ESPHome Firmware
         run: esphome compile ${{ matrix.config }}
@@ -147,9 +150,9 @@ jobs:
           name: release-notes
           path: notes
 
-      - name: Generate Version Tag
+      - name: Generate Version Tag (Beijing Time)
         id: version
-        run: echo "tag=v${{ github.run_number }}-$(date -u +'%Y.%m%d.%H%M')" >> "$GITHUB_OUTPUT"
+        run: echo "tag=v${{ github.run_number }}-$(TZ=Asia/Shanghai date +'%Y.%m%d.%H%M')" >> "$GITHUB_OUTPUT"
 
       - name: Assemble Release Body
         shell: bash
@@ -162,7 +165,9 @@ jobs:
           |---|---|
           | 分支 | ` ${{ github.ref_name }} ` |
           | Commit | ` ${{ github.sha }} ` |
+          | 构建版本 | v${{ github.run_number }} |
           | 构建编号 | ${{ github.run_number }} |
+          | 构建时间 | $(TZ=Asia/Shanghai date +'%Y-%m-%d %H:%M:%S CST') |
 
           > `.bin`：OTA 在线升级；`.factory.bin`：首次 USB/串口烧录
           EOF
