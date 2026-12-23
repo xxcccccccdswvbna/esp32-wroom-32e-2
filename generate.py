@@ -1171,137 +1171,286 @@ EMBEDDED_STATIC = {
         '    await cg.register_component(var, config)\n'
     ),
     'components/ble_tx/ble_tx.cpp': (
-        '#include "ble_tx.h"\n'
-        '#include "esphome/core/log.h"\n'
-        '#include "esp_gap_ble_api.h"\n'
-        '#include <cctype>\n'
-        '\n'
-        'namespace esphome { namespace ble_tx {\n'
-        'static const char *TAG = "homlux_ble_tx";\n'
-        'void BLETx::setup() { ESP_LOGI(TAG, "sender ready; GAP callback intentionally not replaced (BLE scan/proxy preserved)"); }\n'
-        'void BLETx::send_hex(const std::string &hex) {\n'
+        "#include \"ble_tx.h\"\n"
+        "#include \"esphome/core/log.h\"\n"
+        "#include \"esp_gap_ble_api.h\"\n"
+        "#include <cctype>\n"
+        "#include <utility>\n"
+        "\n"
+        "namespace esphome { namespace ble_tx {\n"
+        "static const char *TAG = \"homlux_ble_tx\";\n"
+        "\n"
+        "void BLETx::setup() {\n"
+        "  ESP_LOGI(TAG, \"sender ready; dual-source fair scheduler active; GAP callback preserved\");\n"
+        "}\n"
+        "void BLETx::send_mesh_hex(const std::string &hex) { enqueue_(hex, Source::MESH); }\n"
+        "void BLETx::send_midea_hex(const std::string &hex) { enqueue_(hex, Source::MIDEA); }\n"
+        "\n"
+        "void BLETx::enqueue_(const std::string &hex, Source source) {\n"
         "  const size_t split = hex.find('|');\n"
-        '  Job j;\n'
-        '  j.command = split == std::string::npos ? hex : hex.substr(0, split);\n'
-        '  if (split != std::string::npos) j.end = hex.substr(split + 1);\n'
-        '  if (j.command.empty()) { ESP_LOGW(TAG, "empty command rejected"); return; }\n'
-        '  if (queue_.size() + (state_ != State::IDLE ? 1U : 0U) >= 24) { ESP_LOGW(TAG, "queue full: command rejected"); return; }\n'
-        '  queue_.push_back(std::move(j));\n'
-        '  ESP_LOGD(TAG, "queued (%u waiting)", (unsigned)queue_.size());\n'
-        '  pump_();\n'
-        '}\n'
-        'void BLETx::loop() {\n'
-        '  const uint32_t now = millis();\n'
-        '  if ((state_ == State::CONFIGURING || state_ == State::STOPPING || state_ == State::ADVERTISING || state_ == State::GAP) && (int32_t)(now - deadline_) >= 0) {\n'
-        '    if (state_ == State::CONFIGURING) start_();\n'
-        '    else if (state_ == State::ADVERTISING) stop_();\n'
-        '    else if (state_ == State::STOPPING) next_phase_();\n'
-        '    else if (state_ == State::GAP) {\n'
-        '      if (retries_ > 0) { state_ = State::IDLE; configure_(); }\n'
-        '      else if (end_pending_) { state_ = State::IDLE; configure_(); }\n'
-        '      else { state_ = State::IDLE; current_ = {}; pump_(); }\n'
-        '    }\n'
-        '  } else if (state_ == State::IDLE) pump_();\n'
-        '}\n'
-        'void BLETx::pump_() {\n'
-        '  if (state_ != State::IDLE || queue_.empty()) return;\n'
-        '  current_ = std::move(queue_.front()); queue_.pop_front();\n'
-        '  phase_ = 0; retries_ = 0; end_pending_ = false;\n'
-        '  configure_();\n'
-        '}\n'
-        'void BLETx::configure_() {\n'
-        '  const std::string &packet = phase_ == 0 ? current_.command : current_.end;\n'
-        '  if (packet.empty()) {\n'
-        '    if (phase_ == 0 && !current_.end.empty()) { phase_ = 1; end_pending_ = true; configure_(); }\n'
-        '    else { end_pending_ = false; current_ = {}; state_ = State::GAP; deadline_ = millis() + 200; }\n'
-        '    return;\n'
-        '  }\n'
-        '  data_ = decode_(packet);\n'
-        '  if (data_.size() < 5 || data_.size() > 31) { fail_("raw packet length invalid (must be 5..31)"); return; }\n'
-        '  const esp_err_t err = esp_ble_gap_config_adv_data_raw(data_.data(), data_.size());\n'
-        '  if (err != ESP_OK) { fail_("config raw advertising data rejected"); return; }\n'
-        "  // ESP-IDF GAP data configuration is asynchronous. Avoid replacing ESPHome's GAP callback;\n"
-        '  // instead allow a short settling window before starting the broadcast.\n'
-        '  state_ = State::CONFIGURING; deadline_ = millis() + 80;\n'
-        '}\n'
-        'void BLETx::start_() {\n'
-        '  esp_ble_adv_params_t p{};\n'
-        '  p.adv_int_min = 0x40; p.adv_int_max = 0x80;\n'
-        '  p.adv_type = ADV_TYPE_NONCONN_IND; p.own_addr_type = BLE_ADDR_TYPE_PUBLIC;\n'
-        '  p.channel_map = ADV_CHNL_ALL; p.adv_filter_policy = ADV_FILTER_ALLOW_SCAN_ANY_CON_ANY;\n'
-        '  const esp_err_t err = esp_ble_gap_start_advertising(&p);\n'
-        '  if (err != ESP_OK) { fail_("start advertising rejected"); return; }\n'
-        '  state_ = State::ADVERTISING;\n'
-        '  deadline_ = millis() + (phase_ == 0 ? 500U : 300U);\n'
-        '  retries_ = 0;\n'
-        '  ESP_LOGI(TAG, "phase %u broadcast %u ms, packet=%u bytes", phase_, phase_ == 0 ? 500 : 300, (unsigned)data_.size());\n'
-        '}\n'
-        'void BLETx::stop_() {\n'
-        '  const esp_err_t err = esp_ble_gap_stop_advertising();\n'
-        '  if (err != ESP_OK) { fail_("stop advertising rejected"); return; }\n'
-        '  state_ = State::STOPPING; deadline_ = millis() + 80;\n'
-        '}\n'
-        'void BLETx::next_phase_() {\n'
-        '  state_ = State::IDLE;\n'
-        '  if (phase_ == 0 && !current_.end.empty()) {\n'
-        '    phase_ = 1; end_pending_ = true; deadline_ = millis() + 150; state_ = State::GAP; return;\n'
-        '  }\n'
-        '  end_pending_ = false; deadline_ = millis() + 200; state_ = State::GAP;\n'
-        '}\n'
-        'void BLETx::fail_(const char *why) {\n'
-        '  ESP_LOGW(TAG, "%s; phase=%u retry=%u", why, phase_, retries_);\n'
-        '  if (retries_ < 2) { ++retries_; state_ = State::GAP; deadline_ = millis() + (250U * retries_); return; }\n'
-        '  retries_ = 0;\n'
-        '  // Give up on this packet rather than wedging the queue; if the control failed,\n'
-        '  // skip its END frame too. The next queued operation will still be processed.\n'
-        '  current_ = {}; end_pending_ = false; state_ = State::GAP; deadline_ = millis() + 200;\n'
-        '}\n'
-        'std::vector<uint8_t> BLETx::decode_(const std::string &hex) {\n'
-        '  std::vector<uint8_t> out; int high = -1;\n'
-        '  for (char c : hex) {\n'
-        '    if (!std::isxdigit(static_cast<unsigned char>(c))) continue;\n'
-        "    const int v = std::isdigit(static_cast<unsigned char>(c)) ? c-'0' : std::tolower(c)-'a'+10;\n"
-        '    if (high < 0) high = v; else { out.push_back((uint8_t)((high << 4) | v)); high = -1; }\n'
-        '  }\n'
-        '  if (high >= 0) ESP_LOGW(TAG, "odd hex nibble ignored");\n'
-        '  return out;\n'
-        '}\n'
-        '} }\n'
+        "  Job job;\n"
+        "  job.command = split == std::string::npos ? hex : hex.substr(0, split);\n"
+        "  if (split != std::string::npos) job.end = hex.substr(split + 1);\n"
+        "  job.source = source;\n"
+        "  job.enqueued_ms = millis();\n"
+        "  if (job.command.empty()) {\n"
+        "    ESP_LOGW(TAG, \"empty %s command rejected\", source == Source::MIDEA ? \"Midea\" : \"Mesh\");\n"
+        "    if (source == Source::MIDEA) ++midea_dropped_; else ++mesh_dropped_;\n"
+        "    return;\n"
+        "  }\n"
+        "  // Capacity includes the active transaction. A Midea control+END pair is one job.\n"
+        "  if (queued_total_() + (state_ != State::IDLE ? 1U : 0U) >= 24U) {\n"
+        "    ESP_LOGW(TAG, \"queue full: %s job rejected\", source == Source::MIDEA ? \"Midea\" : \"Mesh\");\n"
+        "    if (source == Source::MIDEA) ++midea_dropped_; else ++mesh_dropped_;\n"
+        "    return;\n"
+        "  }\n"
+        "  if (source == Source::MIDEA) midea_queue_.push_back(std::move(job));\n"
+        "  else mesh_queue_.push_back(std::move(job));\n"
+        "  const uint32_t depth = (uint32_t) queued_total_() + (state_ != State::IDLE ? 1U : 0U);\n"
+        "  if (depth > queue_high_watermark_) queue_high_watermark_ = depth;\n"
+        "  ESP_LOGD(TAG, \"queued %s (mesh=%u midea=%u)\", source == Source::MIDEA ? \"Midea\" : \"Mesh\",\n"
+        "           (unsigned) mesh_queue_.size(), (unsigned) midea_queue_.size());\n"
+        "  pump_();\n"
+        "}\n"
+        "\n"
+        "void BLETx::loop() {\n"
+        "  const uint32_t now = millis();\n"
+        "  if ((state_ == State::CONFIGURING || state_ == State::STOPPING ||\n"
+        "       state_ == State::ADVERTISING || state_ == State::GAP) &&\n"
+        "      (int32_t)(now - deadline_) >= 0) {\n"
+        "    if (state_ == State::CONFIGURING) start_();\n"
+        "    else if (state_ == State::ADVERTISING) stop_();\n"
+        "    else if (state_ == State::STOPPING) next_phase_();\n"
+        "    else if (state_ == State::GAP) {\n"
+        "      if (retries_ > 0) {\n"
+        "        state_ = State::IDLE;\n"
+        "        configure_();\n"
+        "      } else if (end_pending_) {\n"
+        "        state_ = State::IDLE;\n"
+        "        configure_();\n"
+        "      } else {\n"
+        "        if (current_valid_) {\n"
+        "          const uint32_t duration = now - job_started_ms_;\n"
+        "          last_job_duration_ms_ = duration;\n"
+        "          if (duration > max_job_duration_ms_) max_job_duration_ms_ = duration;\n"
+        "          if (current_source_ == Source::MIDEA) ++midea_sent_; else ++mesh_sent_;\n"
+        "        }\n"
+        "        current_valid_ = false;\n"
+        "        current_ = {};\n"
+        "        state_ = State::IDLE;\n"
+        "        pump_();\n"
+        "      }\n"
+        "    }\n"
+        "  } else if (state_ == State::IDLE) {\n"
+        "    pump_();\n"
+        "  }\n"
+        "}\n"
+        "\n"
+        "void BLETx::pump_() {\n"
+        "  if (state_ != State::IDLE || (mesh_queue_.empty() && midea_queue_.empty())) return;\n"
+        "  // At most two consecutive Midea jobs while Mesh is waiting.\n"
+        "  if (!mesh_queue_.empty() && (midea_queue_.empty() || consecutive_midea_ >= 2U)) {\n"
+        "    current_ = std::move(mesh_queue_.front());\n"
+        "    mesh_queue_.pop_front();\n"
+        "    current_source_ = Source::MESH;\n"
+        "    consecutive_midea_ = 0;\n"
+        "  } else {\n"
+        "    current_ = std::move(midea_queue_.front());\n"
+        "    midea_queue_.pop_front();\n"
+        "    current_source_ = Source::MIDEA;\n"
+        "    if (consecutive_midea_ < 2U) ++consecutive_midea_;\n"
+        "  }\n"
+        "  phase_ = 0;\n"
+        "  retries_ = 0;\n"
+        "  end_pending_ = false;\n"
+        "  current_valid_ = true;\n"
+        "  job_started_ms_ = millis();\n"
+        "  last_queue_wait_ms_ = job_started_ms_ - current_.enqueued_ms;\n"
+        "  if (last_queue_wait_ms_ > max_queue_wait_ms_) max_queue_wait_ms_ = last_queue_wait_ms_;\n"
+        "  configure_();\n"
+        "}\n"
+        "\n"
+        "void BLETx::configure_() {\n"
+        "  const std::string &packet = phase_ == 0 ? current_.command : current_.end;\n"
+        "  if (packet.empty()) {\n"
+        "    if (phase_ == 0 && !current_.end.empty()) {\n"
+        "      phase_ = 1;\n"
+        "      end_pending_ = true;\n"
+        "      configure_();\n"
+        "    } else {\n"
+        "      end_pending_ = false;\n"
+        "      state_ = State::GAP;\n"
+        "      deadline_ = millis() + 200;\n"
+        "    }\n"
+        "    return;\n"
+        "  }\n"
+        "  data_ = decode_(packet);\n"
+        "  if (data_.size() < 5 || data_.size() > 31) {\n"
+        "    fail_(\"raw packet length invalid (must be 5..31)\");\n"
+        "    return;\n"
+        "  }\n"
+        "  const esp_err_t err = esp_ble_gap_config_adv_data_raw(data_.data(), data_.size());\n"
+        "  if (err != ESP_OK) {\n"
+        "    fail_(\"config raw advertising data rejected\");\n"
+        "    return;\n"
+        "  }\n"
+        "  // Keep ESPHome's GAP callback untouched; wait for asynchronous raw-data configuration.\n"
+        "  state_ = State::CONFIGURING;\n"
+        "  deadline_ = millis() + 80;\n"
+        "}\n"
+        "\n"
+        "void BLETx::start_() {\n"
+        "  esp_ble_adv_params_t p{};\n"
+        "  p.adv_int_min = 0x40;\n"
+        "  p.adv_int_max = 0x80;\n"
+        "  p.adv_type = ADV_TYPE_NONCONN_IND;\n"
+        "  p.own_addr_type = BLE_ADDR_TYPE_PUBLIC;\n"
+        "  p.channel_map = ADV_CHNL_ALL;\n"
+        "  p.adv_filter_policy = ADV_FILTER_ALLOW_SCAN_ANY_CON_ANY;\n"
+        "  const esp_err_t err = esp_ble_gap_start_advertising(&p);\n"
+        "  if (err != ESP_OK) {\n"
+        "    fail_(\"start advertising rejected\");\n"
+        "    return;\n"
+        "  }\n"
+        "  state_ = State::ADVERTISING;\n"
+        "  deadline_ = millis() + (phase_ == 0 ? 500U : 300U);\n"
+        "  retries_ = 0;\n"
+        "  ESP_LOGI(TAG, \"%s phase %u broadcast %u ms, packet=%u bytes\",\n"
+        "           current_source_ == Source::MIDEA ? \"Midea\" : \"Mesh\",\n"
+        "           phase_, phase_ == 0 ? 500 : 300, (unsigned) data_.size());\n"
+        "}\n"
+        "\n"
+        "void BLETx::stop_() {\n"
+        "  const esp_err_t err = esp_ble_gap_stop_advertising();\n"
+        "  if (err != ESP_OK) {\n"
+        "    fail_(\"stop advertising rejected\");\n"
+        "    return;\n"
+        "  }\n"
+        "  state_ = State::STOPPING;\n"
+        "  deadline_ = millis() + 80;\n"
+        "}\n"
+        "\n"
+        "void BLETx::next_phase_() {\n"
+        "  state_ = State::IDLE;\n"
+        "  if (phase_ == 0 && !current_.end.empty()) {\n"
+        "    phase_ = 1;\n"
+        "    end_pending_ = true;\n"
+        "    deadline_ = millis() + 150;\n"
+        "    state_ = State::GAP;\n"
+        "    return;\n"
+        "  }\n"
+        "  end_pending_ = false;\n"
+        "  deadline_ = millis() + 200;\n"
+        "  state_ = State::GAP;\n"
+        "}\n"
+        "\n"
+        "void BLETx::fail_(const char *why) {\n"
+        "  ESP_LOGW(TAG, \"%s; source=%s phase=%u retry=%u\", why,\n"
+        "           current_source_ == Source::MIDEA ? \"Midea\" : \"Mesh\", phase_, retries_);\n"
+        "  if (retries_ < 2) {\n"
+        "    ++retries_;\n"
+        "    state_ = State::GAP;\n"
+        "    deadline_ = millis() + (250U * retries_);\n"
+        "    return;\n"
+        "  }\n"
+        "  if (current_source_ == Source::MIDEA) ++midea_dropped_; else ++mesh_dropped_;\n"
+        "  retries_ = 0;\n"
+        "  current_valid_ = false;\n"
+        "  current_ = {};  // Drop the entire transaction, including its END frame.\n"
+        "  end_pending_ = false;\n"
+        "  state_ = State::GAP;\n"
+        "  deadline_ = millis() + 200;\n"
+        "}\n"
+        "\n"
+        "std::vector<uint8_t> BLETx::decode_(const std::string &hex) {\n"
+        "  std::vector<uint8_t> out;\n"
+        "  int high = -1;\n"
+        "  for (char c : hex) {\n"
+        "    if (!std::isxdigit(static_cast<unsigned char>(c))) continue;\n"
+        "    const int v = std::isdigit(static_cast<unsigned char>(c)) ? c - '0' : std::tolower(c) - 'a' + 10;\n"
+        "    if (high < 0) high = v;\n"
+        "    else {\n"
+        "      out.push_back((uint8_t) ((high << 4) | v));\n"
+        "      high = -1;\n"
+        "    }\n"
+        "  }\n"
+        "  if (high >= 0) ESP_LOGW(TAG, \"odd hex nibble ignored\");\n"
+        "  return out;\n"
+        "}\n"
+        "} }\n"
+        "\n"
     ),
     'components/ble_tx/ble_tx.h': (
-        '#pragma once\n'
-        '#include "esphome/core/component.h"\n'
-        '#include <deque>\n'
-        '#include <string>\n'
-        '#include <vector>\n'
-        '#include <cstdint>\n'
-        '\n'
-        'namespace esphome { namespace ble_tx {\n'
-        'class BLETx : public Component {\n'
-        ' public:\n'
-        '  void setup() override;\n'
-        '  void loop() override;\n'
-        '  void send_hex(const std::string &hex);\n'
-        ' private:\n'
-        '  enum class State : uint8_t { IDLE, CONFIGURING, ADVERTISING, STOPPING, GAP };\n'
-        '  struct Job { std::string command; std::string end; };\n'
-        '  State state_{State::IDLE};\n'
-        '  std::deque<Job> queue_;\n'
-        '  Job current_{};\n'
-        '  std::vector<uint8_t> data_;\n'
-        '  uint32_t deadline_{0};\n'
-        '  uint8_t phase_{0};\n'
-        '  uint8_t retries_{0};\n'
-        '  bool end_pending_{false};\n'
-        '  void pump_();\n'
-        '  void configure_();\n'
-        '  void start_();\n'
-        '  void stop_();\n'
-        '  void next_phase_();\n'
-        '  void fail_(const char *why);\n'
-        '  static std::vector<uint8_t> decode_(const std::string &hex);\n'
-        '};\n'
-        '} }\n'
+        "#pragma once\n"
+        "#include \"esphome/core/component.h\"\n"
+        "#include <cstddef>\n"
+        "#include <deque>\n"
+        "#include <string>\n"
+        "#include <vector>\n"
+        "#include <cstdint>\n"
+        "\n"
+        "namespace esphome { namespace ble_tx {\n"
+        "class BLETx : public Component {\n"
+        " public:\n"
+        "  void setup() override;\n"
+        "  void loop() override;\n"
+        "  void send_hex(const std::string &hex) { send_mesh_hex(hex); }\n"
+        "  void send_mesh_hex(const std::string &hex);\n"
+        "  void send_midea_hex(const std::string &hex);\n"
+        "  uint32_t mesh_queue_depth() const { return (uint32_t) mesh_queue_.size(); }\n"
+        "  uint32_t midea_queue_depth() const { return (uint32_t) midea_queue_.size(); }\n"
+        "  uint32_t mesh_dropped() const { return mesh_dropped_; }\n"
+        "  uint32_t midea_dropped() const { return midea_dropped_; }\n"
+        "  uint32_t mesh_sent() const { return mesh_sent_; }\n"
+        "  uint32_t midea_sent() const { return midea_sent_; }\n"
+        "  uint32_t last_queue_wait_ms() const { return last_queue_wait_ms_; }\n"
+        "  uint32_t max_queue_wait_ms() const { return max_queue_wait_ms_; }\n"
+        "  uint32_t last_job_duration_ms() const { return last_job_duration_ms_; }\n"
+        "  uint32_t max_job_duration_ms() const { return max_job_duration_ms_; }\n"
+        "  uint32_t queue_high_watermark() const { return queue_high_watermark_; }\n"
+        " private:\n"
+        "  enum class State : uint8_t { IDLE, CONFIGURING, ADVERTISING, STOPPING, GAP };\n"
+        "  enum class Source : uint8_t { MESH, MIDEA };\n"
+        "  struct Job {\n"
+        "    std::string command;\n"
+        "    std::string end;\n"
+        "    uint32_t enqueued_ms{0};\n"
+        "    Source source{Source::MESH};\n"
+        "  };\n"
+        "  State state_{State::IDLE};\n"
+        "  std::deque<Job> mesh_queue_;\n"
+        "  std::deque<Job> midea_queue_;\n"
+        "  Job current_{};\n"
+        "  Source current_source_{Source::MESH};\n"
+        "  std::vector<uint8_t> data_;\n"
+        "  uint32_t deadline_{0};\n"
+        "  uint32_t job_started_ms_{0};\n"
+        "  uint32_t last_queue_wait_ms_{0};\n"
+        "  uint32_t max_queue_wait_ms_{0};\n"
+        "  uint32_t last_job_duration_ms_{0};\n"
+        "  uint32_t max_job_duration_ms_{0};\n"
+        "  uint32_t mesh_dropped_{0};\n"
+        "  uint32_t midea_dropped_{0};\n"
+        "  uint32_t mesh_sent_{0};\n"
+        "  uint32_t midea_sent_{0};\n"
+        "  uint32_t queue_high_watermark_{0};\n"
+        "  uint8_t phase_{0};\n"
+        "  uint8_t retries_{0};\n"
+        "  uint8_t consecutive_midea_{0};\n"
+        "  bool end_pending_{false};\n"
+        "  bool current_valid_{false};\n"
+        "  void enqueue_(const std::string &hex, Source source);\n"
+        "  size_t queued_total_() const { return mesh_queue_.size() + midea_queue_.size(); }\n"
+        "  void pump_();\n"
+        "  void configure_();\n"
+        "  void start_();\n"
+        "  void stop_();\n"
+        "  void next_phase_();\n"
+        "  void fail_(const char *why);\n"
+        "  static std::vector<uint8_t> decode_(const std::string &hex);\n"
+        "};\n"
+        "} }\n"
+        "\n"
     ),
 }
 
