@@ -10,12 +10,12 @@
 自动补齐(仅当仓库里缺失时, 用内置副本创建, 不覆盖已有文件):
   xiaomi_mesh.h / templates/room.yaml / components/ble_tx/*
 
-模板查找: 优先仓库里的 .j2, 缺失时用 EMBEDDED_TEMPLATES 内置副本。
-=> 完整编译只需仓库里有: generate.py, devices.yaml, secrets.yaml, .github/workflows/build.yml
+关键 Jinja2 模板必须存在于仓库；缺失时明确失败，不再静默使用可能过期的内嵌副本。
+=> 完整编译需要仓库中包含所有 .j2 模板、静态组件、devices.yaml 和 secrets.yaml。
 """
 import os
 import yaml
-from jinja2 import Environment, FileSystemLoader, DictLoader, ChoiceLoader
+from jinja2 import Environment, FileSystemLoader
 
 # ============ EMBEDDED_TEMPLATES ============
 EMBEDDED_TEMPLATES = {
@@ -990,10 +990,20 @@ def main():
     if not targets:
         raise SystemExit(f"[ERROR] no board matched '{only}'. available: {[b['name'] for b in boards]}")
 
-    env = Environment(loader=ChoiceLoader([
-        FileSystemLoader('.'),
-        DictLoader(EMBEDDED_TEMPLATES),
-    ]))
+    # 关键 Jinja2 模板必须来自仓库真实文件。禁止 DictLoader 静默回退到
+    # generate.py 内可能过期的内嵌副本；缺文件时明确失败，避免生成旧功能固件。
+    required_templates = (
+        'midea_ble_controller.h.j2',
+        'mesh_devices.h.j2',
+        'ble_gateway.yaml.j2',
+    )
+    missing_templates = [p for p in required_templates if not os.path.isfile(p)]
+    if missing_templates:
+        raise SystemExit(
+            '[ERROR] 缺少关键模板文件，已停止生成，禁止使用内嵌旧副本: '
+            + ', '.join(missing_templates)
+        )
+    env = Environment(loader=FileSystemLoader('.'))
 
     # 1) 美的控制器头文件 (所有板子共用同一份房间表)
     tpl_h = env.get_template('midea_ble_controller.h.j2')
