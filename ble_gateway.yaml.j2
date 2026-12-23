@@ -401,7 +401,7 @@ binary_sensor:
           - lambda: |-
               auto &d = g_devices[id(cur_room)]; d.fan_on = !d.fan_on;
               if (d.fan_speed < 1) d.fan_speed = 1;
-              ble_queue_add(d.fan_on ? d.cmd_fan_on() : d.cmd_fan_off(), 0);
+              ble_queue_add(d.fan_on ? d.cmd_fan_on() : d.cmd_fan_off());
               id(led_fb_color) = 3; id(led_fb_until) = millis() + 800;
       - timing:
           - ON for at most 0.5s
@@ -412,7 +412,7 @@ binary_sensor:
           - lambda: |-
               auto &d = g_devices[id(cur_room)]; d.light_on = !d.light_on;
               if (d.brightness < 1) d.brightness = 50;
-              ble_queue_add(d.light_on ? d.cmd_light_on() : d.cmd_light_off(), 0);
+              ble_queue_add(d.light_on ? d.cmd_light_on() : d.cmd_light_off());
               id(led_fb_color) = 2; id(led_fb_until) = millis() + 800;
       - timing:
           - ON for at most 0.5s
@@ -446,7 +446,7 @@ binary_sensor:
           - lambda: |-
               auto &d = g_devices[id(cur_room)];
               d.color_temp = (d.color_temp >= 5000) ? 2700 : 6500;
-              ble_queue_add(d.cmd_color_temp(d.color_temp), 0);
+              ble_queue_add(d.cmd_color_temp(d.color_temp));
               id(led_fb_color) = 2; id(led_fb_until) = millis() + 800;
       - timing:
           - ON for at most 0.5s
@@ -456,7 +456,7 @@ binary_sensor:
               auto &d = g_devices[id(cur_room)];
               d.fan_speed = d.fan_speed >= 6 ? 1 : d.fan_speed + 1;
               d.fan_on = true;
-              ble_queue_add(d.cmd_fan_on(), 0);
+              ble_queue_add(d.cmd_fan_on());
               id(led_fb_color) = 1; id(led_fb_until) = millis() + 800;
 {% endif %}
 
