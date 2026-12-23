@@ -224,6 +224,31 @@ globals:
     type: bool
     restore_value: no
     initial_value: 'false'
+  # KEY2 五连击窗口与非阻塞重启闪烁状态
+  - id: key2_tap_count
+    type: int
+    restore_value: no
+    initial_value: '0'
+  - id: key2_tap_window_start
+    type: uint32_t
+    restore_value: no
+    initial_value: '0'
+  - id: key2_reboot_pending
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+  - id: key2_reboot_toggle_count
+    type: int
+    restore_value: no
+    initial_value: '0'
+  - id: key2_reboot_last_toggle
+    type: uint32_t
+    restore_value: no
+    initial_value: '0'
+  - id: key2_reboot_led_on
+    type: bool
+    restore_value: no
+    initial_value: 'false'
   {% endif %}
 
 # ===================== 巴法云 MQTT =====================
@@ -289,6 +314,24 @@ interval:
           const bool online = id(ha_status).state;
           id(led_ha_online) = online;
           bool want_b = false, want_w = false;
+          if (id(key2_reboot_pending)) {
+            if ((uint32_t)(now - id(key2_reboot_last_toggle)) >= 150U) {
+              id(key2_reboot_last_toggle) = now;
+              id(key2_reboot_led_on) = !id(key2_reboot_led_on);
+              id(key2_reboot_toggle_count)++;
+              if (id(key2_reboot_led_on)) id(blue_led).turn_on().perform();
+              else id(blue_led).turn_off().perform();
+              last_b = id(key2_reboot_led_on);
+              if (id(key2_reboot_toggle_count) >= 8) {
+                id(key2_reboot_pending) = false;
+                id(blue_led).turn_off().perform();
+                last_b = false;
+                App.safe_reboot();
+              }
+            }
+            // 重启提示期间由此状态机独占 LED，其他反馈不覆盖闪烁。
+            return;
+          }
           if (fb) {
             phase = (now / 200) % 2 == 0;          // 反馈: 200ms 翻转, 800ms 内闪 4 次
             const int c = id(led_fb_color);
@@ -425,9 +468,21 @@ binary_sensor:
               static int tap = 0; static uint8_t br = 50;
               br = br < 100 ? br + 10 : 100; mesh_brightness(id(cur_mesh_light), br);
               id(led_fb_color) = 1; id(led_fb_until) = millis() + 800;
-              tap++;
-              if (tap >= 5) { tap = 0; for (int j = 0; j < 8; j++) { id(blue_led).toggle(); delay(150); } App.safe_reboot(); }
-              else { delay(5000); tap = 0; }
+              const uint32_t now = millis();
+              if (id(key2_tap_count) == 0 ||
+                  (uint32_t)(now - id(key2_tap_window_start)) > 5000U) {
+                id(key2_tap_count) = 1;
+                id(key2_tap_window_start) = now;
+              } else {
+                id(key2_tap_count)++;
+              }
+              if (id(key2_tap_count) >= 5) {
+                id(key2_tap_count) = 0;
+                id(key2_reboot_pending) = true;
+                id(key2_reboot_toggle_count) = 0;
+                id(key2_reboot_last_toggle) = now;
+                id(key2_reboot_led_on) = false;
+              }
 
   # KEY3 GPIO32: 短按=切下一个美的房间 / 双击=当前房间灯开关 / 长按=当前房间风扇开关
   - platform: gpio
@@ -524,6 +579,55 @@ sensor:
       - lambda: return min(max(2*(x+100.0),0.0),100.0);
     unit_of_measurement: "%"
     accuracy_decimals: 0
+  # BLE 发送队列诊断：累计值与峰值，用于 HA 观察 Mesh/Midea 负载。
+  - platform: template
+    name: "Mesh Sent"
+    lambda: 'return id(tx).mesh_sent();'
+    update_interval: 5s
+    accuracy_decimals: 0
+    state_class: total_increasing
+    entity_category: diagnostic
+  - platform: template
+    name: "Midea Sent"
+    lambda: 'return id(tx).midea_sent();'
+    update_interval: 5s
+    accuracy_decimals: 0
+    state_class: total_increasing
+    entity_category: diagnostic
+  - platform: template
+    name: "Mesh Dropped"
+    lambda: 'return id(tx).mesh_dropped();'
+    update_interval: 5s
+    accuracy_decimals: 0
+    state_class: total_increasing
+    entity_category: diagnostic
+  - platform: template
+    name: "Midea Dropped"
+    lambda: 'return id(tx).midea_dropped();'
+    update_interval: 5s
+    accuracy_decimals: 0
+    state_class: total_increasing
+    entity_category: diagnostic
+  - platform: template
+    name: "BLE Queue High Watermark"
+    lambda: 'return id(tx).queue_high_watermark();'
+    update_interval: 5s
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    name: "BLE Max Queue Wait"
+    lambda: 'return id(tx).max_queue_wait_ms();'
+    update_interval: 5s
+    unit_of_measurement: "ms"
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: template
+    name: "BLE Max Job Duration"
+    lambda: 'return id(tx).max_job_duration_ms();'
+    update_interval: 5s
+    unit_of_measurement: "ms"
+    accuracy_decimals: 0
+    entity_category: diagnostic
 
 text_sensor:
   - platform: template
