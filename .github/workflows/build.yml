@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # ============ 阶段 0: 按 devices.yaml 的 board_count 动态生成构建清单 ============
+  # 阶段 0：根据 devices.yaml 动态生成构建矩阵
   prepare:
     runs-on: ubuntu-latest
     outputs:
@@ -33,18 +33,26 @@ jobs:
 
       - name: Generate build matrix and release notes
         id: manifest
+        shell: bash
         run: |
+          set -euo pipefail
           python generate.py --emit-matrix > matrix.json
           python generate.py --emit-release-body > release_body.md
-          # 校验 JSON 合法后再交给 Actions, 避免坏输出传到下游
-          python -c "import json; d=json.load(open('matrix.json')); print(len(d['include']), 'boards')"
-          # heredoc 分隔符写入, 避免 JSON 中的特殊字符/换行破坏 GITHUB_OUTPUT 格式
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          data = json.loads(Path("matrix.json").read_text(encoding="utf-8"))
+          boards = data.get("include", [])
+          if not boards:
+              raise SystemExit("ERROR: build matrix is empty")
+          print(f"Validated {len(boards)} boards")
+          PY
           {
             echo 'matrix<<MATRIX_EOF'
             cat matrix.json
             echo 'MATRIX_EOF'
           } >> "$GITHUB_OUTPUT"
-          echo "=== matrix ==="
+          echo "=== Build matrix ==="
           cat matrix.json
 
       - name: Save release notes
@@ -52,8 +60,9 @@ jobs:
         with:
           name: release-notes
           path: release_body.md
+          if-no-files-found: error
 
-  # ============ 阶段 1: 按清单分别编译每块板的固件 ============
+  # 阶段 1：每块板独立生成配置、编译和上传
   build:
     needs: prepare
     runs-on: ubuntu-latest
@@ -70,43 +79,46 @@ jobs:
           python-version: "3.11"
 
       - name: Install dependencies
-        run: |
-          pip install esphome pyyaml jinja2
+        run: pip install esphome pyyaml jinja2
 
-      # 用仓库自带 secrets.yaml（无需创建步骤）
-      # 传 board 参数: 只生成该板的配置 + 该板唯一 src_addr 的 mesh_devices.h
+      # 只生成当前板子的 YAML 和对应 Mesh src_addr 头文件
       - name: Generate configuration
         run: python generate.py ${{ matrix.board }}
 
       - name: Inject Build Timestamp
+        shell: bash
         run: |
-          BUILD_TIME=$(date -u +'%Y-%m-%d %H:%M:%S UTC')
-          sed -i "s|build_time: .*|build_time: \"$BUILD_TIME\"|" ${{ matrix.config }}
+          set -euo pipefail
+          BUILD_TIME="$(date -u +'%Y-%m-%d %H:%M:%S UTC')"
+          test -f "${{ matrix.config }}"
+          sed -i "s|build_time: .*|build_time: \"$BUILD_TIME\"|" "${{ matrix.config }}"
           echo "build_time=$BUILD_TIME" >> "$GITHUB_ENV"
 
       - name: Compile ESPHome Firmware
         run: esphome compile ${{ matrix.config }}
 
-      # ============ 校验固件确实内联了 0x2A 发射能力 ============
-      - name: Verify Mesh TX compiled in
+      - name: Verify firmware output
+        shell: bash
         run: |
+          set -euo pipefail
           BIN=".esphome/build/${{ matrix.device }}/.pioenvs/${{ matrix.device }}/firmware.bin"
-          test -f "$BIN" || { echo "ERROR: firmware.bin not found at $BIN"; exit 1; }
-          echo "firmware built: $(stat -c%s "$BIN") bytes"
+          test -s "$BIN" || { echo "ERROR: firmware.bin missing or empty: $BIN"; exit 1; }
+          echo "Firmware size: $(stat -c%s "$BIN") bytes"
 
       - name: Collect Firmware
+        shell: bash
         run: |
-          set -e
+          set -euo pipefail
           mkdir -p out
           BUILD_DIR=".esphome/build/${{ matrix.device }}/.pioenvs/${{ matrix.device }}"
           TAG="${{ github.run_number }}"
           OTA="${{ matrix.label }}-r${TAG}.bin"
           FACTORY="${{ matrix.label }}-r${TAG}.factory.bin"
-          cp "${BUILD_DIR}/firmware.bin" "out/${OTA}"
-          if [ -f "${BUILD_DIR}/firmware.factory.bin" ]; then
-            cp "${BUILD_DIR}/firmware.factory.bin" "out/${FACTORY}"
+          cp "$BUILD_DIR/firmware.bin" "out/$OTA"
+          if [ -s "$BUILD_DIR/firmware.factory.bin" ]; then
+            cp "$BUILD_DIR/firmware.factory.bin" "out/$FACTORY"
           else
-            echo "WARNING: firmware.factory.bin not generated."
+            echo "NOTICE: ESPHome did not produce firmware.factory.bin for this build."
           fi
           ls -lh out/
 
@@ -115,8 +127,9 @@ jobs:
         with:
           name: firmware-${{ matrix.label }}
           path: out/
+          if-no-files-found: error
 
-  # ============ 阶段 2: 汇总全部固件，创建一个 Release ============
+  # 阶段 2：所有板子成功后，统一创建一个 Release
   release:
     needs: [prepare, build]
     runs-on: ubuntu-latest
@@ -136,28 +149,30 @@ jobs:
 
       - name: Generate Version Tag
         id: version
-        run: |
-          echo "tag=v${{ github.run_number }}-$(date -u +'%Y.%m%d.%H%M')" >> "$GITHUB_OUTPUT"
+        run: echo "tag=v${{ github.run_number }}-$(date -u +'%Y.%m%d.%H%M')" >> "$GITHUB_OUTPUT"
 
       - name: Assemble Release Body
+        shell: bash
         run: |
+          set -euo pipefail
           cat notes/release_body.md > RELEASE_BODY.md
           cat >> RELEASE_BODY.md <<'EOF'
 
           | 项目 | 信息 |
           |---|---|
-          | 分支 | `${{ github.ref_name }}` |
-          | Commit | `${{ github.sha }}` |
+          | 分支 | ` ${{ github.ref_name }} ` |
+          | Commit | ` ${{ github.sha }} ` |
           | 构建编号 | ${{ github.run_number }} |
 
           > `.bin`：OTA 在线升级；`.factory.bin`：首次 USB/串口烧录
           EOF
+          test -n "$(find out -maxdepth 1 -type f -name '*.bin' -print -quit)"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
-          name: "🚀 Gateway adv-1 ${{ steps.version.outputs.tag }}"
+          name: "🚀 ESP32 BLE 网关 workbuuy ${{ steps.version.outputs.tag }}"
           body_path: RELEASE_BODY.md
           draft: false
           prerelease: false
