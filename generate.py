@@ -306,509 +306,527 @@ EMBEDDED_TEMPLATES = {
         '}\n'
     ),
     'ble_gateway.yaml.j2': (
-        '# ===================== 项目配置 & MAC 地址管理 =====================\n'
-        '# 由 generate.py 渲染，勿手改；改配置请编辑 devices.yaml\n'
-        'substitutions:\n'
-        '  device_name: "{{ device.name }}"\n'
-        '  friendly_name: "{{ device.friendly_name }}"\n'
-        '  project_name: "{{ device.friendly_name }}"\n'
-        '  variant_name: "{{ variant_cfg.variant }}"\n'
-        '  build_time: "Unknown"\n'
-        '  {% for dev in devices %}\n'
-        '  mac_{{ dev.id }}: "{{ dev.mac }}"\n'
-        '  {% endfor %}\n'
-        '\n'
-        'esphome:\n'
-        '  name: ${device_name}\n'
-        '  friendly_name: "${friendly_name}"\n'
-        '  comment: "${project_name} - ${variant_name} - Build: ${build_time}"\n'
-        '  includes:\n'
-        '    - midea_ble_controller.h\n'
-        '    - xiaomi_mesh.h\n'
-        '    - mesh_devices.h\n'
-        '  on_boot:\n'
-        '    priority: 600\n'
-        '    then:\n'
-        '      - lambda: |-\n'
-        '          {% for dev in devices %}\n'
-        '          set_device_mac({{ loop.index0 }}, "${mac_{{ dev.id }}}");\n'
-        '          {% endfor %}\n'
-        '          ble_set_send_function([](const std::string& hex) { id(tx).send_hex(hex); });\n'
-        '          mqtt_set_publish_function([](const char* topic, const char* payload) { id(bemfa).publish(topic, payload); });\n'
-        '          register_entity_sync([](int idx, const MideaDevice& dev) {\n'
-        '              {% for dev in devices %}\n'
-        '              if (idx == {{ loop.index0 }}) {\n'
-        '                  id({{ dev.id }}_light_on).publish_state(dev.light_on); id({{ dev.id }}_fan_on).publish_state(dev.fan_on);\n'
-        '                  id({{ dev.id }}_brt).publish_state(dev.brightness); id({{ dev.id }}_ct).publish_state(dev.color_temp); id({{ dev.id }}_spd).publish_state(dev.fan_speed);\n'
-        '                  id({{ dev.id }}_brt_n).publish_state(dev.brightness); id({{ dev.id }}_ct_n).publish_state(dev.color_temp); id({{ dev.id }}_spd_n).publish_state(dev.fan_speed);\n'
-        '                  id({{ dev.id }}_light_sw).publish_state(dev.light_on); id({{ dev.id }}_fan_sw).publish_state(dev.fan_on);\n'
-        '              } {% if not loop.last %}else {% endif %}\n'
-        '              {% endfor %}\n'
-        '          });\n'
-        '          // 小米 Mesh 本地引擎: 注入发送函数 + 配置密钥/身份\n'
-        '          mesh_set_sender([](const std::string &hex) { id(tx).send_hex(hex); });\n'
-        '          g_mesh.configure(MESH_NET_KEY, MESH_APP_KEY, MESH_SRC_ADDR, MESH_IV_INDEX, MESH_SEQ_START);\n'
-        '          ESP_LOGI("mesh", "local engine ready: midea=%d rooms, xiaomi=%d lights", DEVICE_COUNT, MESH_LIGHT_COUNT);\n'
-        '\n'
-        '# ===================== ESP32 =====================\n'
-        'esp32:\n'
-        '  board: esp32dev\n'
-        '  flash_size: 4MB\n'
-        '  framework:\n'
-        '    type: arduino\n'
-        '    sdkconfig_options:\n'
-        '      # 强制单核模式，防止双核初始化导致崩溃\n'
-        '      CONFIG_FREERTOS_UNICORE: y\n'
-        '    advanced:\n'
-        '      ignore_efuse_mac_crc: true\n'
-        '      ignore_efuse_custom_mac: true\n'
-        '\n'
-        'logger:\n'
-        '  baud_rate: 0\n'
-        '  level: INFO\n'
-        '\n'
-        'wifi:\n'
-        '  ssid: !secret wifi_ssid\n'
-        '  password: !secret wifi_password\n'
-        '  fast_connect: true\n'
-        '  power_save_mode: none\n'
-        '  ap:\n'
-        '    ssid: "${device_name} Fallback"\n'
-        '    password: "12345678"\n'
-        '\n'
-        'captive_portal:\n'
-        'web_server:\n'
-        '  port: 80\n'
-        'ota:\n'
-        '  - platform: esphome\n'
-        'api:\n'
-        '  reboot_timeout: 0s\n'
-        '  custom_services: true\n'
-        '  homeassistant_services: true\n'
-        '  services:\n'
-        '    # ---- 小米 Mesh 本地控制 (无需 HA 参与) ----\n'
-        '    - service: mesh_onoff\n'
-        '      variables: { light_index: int, is_on: bool }\n'
-        '      then:\n'
+        "# ===================== 项目配置 & MAC 地址管理 =====================\n"
+        "# 由 generate.py 渲染，勿手改；改配置请编辑 devices.yaml\n"
+        "substitutions:\n"
+        "  device_name: \"{{ device.name }}\"\n"
+        "  friendly_name: \"{{ device.friendly_name }}\"\n"
+        "  project_name: \"{{ device.friendly_name }}\"\n"
+        "  variant_name: \"{{ variant_cfg.variant }}\"\n"
+        "  build_time: \"Unknown\"\n"
+        "  {% for dev in devices %}\n"
+        "  mac_{{ dev.id }}: \"{{ dev.mac }}\"\n"
+        "  {% endfor %}\n"
+        "\n"
+        "esphome:\n"
+        "  name: ${device_name}\n"
+        "  friendly_name: \"${friendly_name}\"\n"
+        "  comment: \"${project_name} - ${variant_name} - Build: ${build_time}\"\n"
+        "  includes:\n"
+        "    - midea_ble_controller.h\n"
+        "    - xiaomi_mesh.h\n"
+        "    - mesh_devices.h\n"
+        "  on_boot:\n"
+        "    priority: 600\n"
+        "    then:\n"
+        "      - lambda: |-\n"
+        "          {% for dev in devices %}\n"
+        "          set_device_mac({{ loop.index0 }}, \"${mac_{{ dev.id }}}\");\n"
+        "          {% endfor %}\n"
+        "          ble_set_send_function([](const std::string& hex) { id(tx).send_midea_hex(hex); });\n"
+        "          mqtt_set_publish_function([](const char* topic, const char* payload) { id(bemfa).publish(topic, payload); });\n"
+        "          register_entity_sync([](int idx, const MideaDevice& dev) {\n"
+        "              {% for dev in devices %}\n"
+        "              if (idx == {{ loop.index0 }}) {\n"
+        "                  if (dev.online) {\n"
+        "                      id({{ dev.id }}_light_on).publish_state(dev.light_on); id({{ dev.id }}_fan_on).publish_state(dev.fan_on);\n"
+        "                  } else if (dev.ever_seen) {\n"
+        "                      id({{ dev.id }}_light_on).invalidate_state(); id({{ dev.id }}_fan_on).invalidate_state();\n"
+        "                  }\n"
+        "                  id({{ dev.id }}_brt).publish_state(dev.brightness); id({{ dev.id }}_ct).publish_state(dev.color_temp); id({{ dev.id }}_spd).publish_state(dev.fan_speed);\n"
+        "                  id({{ dev.id }}_brt_n).publish_state(dev.brightness); id({{ dev.id }}_ct_n).publish_state(dev.color_temp); id({{ dev.id }}_spd_n).publish_state(dev.fan_speed);\n"
+        "                  id({{ dev.id }}_light_sw).publish_state(dev.light_on); id({{ dev.id }}_fan_sw).publish_state(dev.fan_on);\n"
+        "                  id({{ dev.id }}_online).publish_state(dev.online);\n"
+        "                  id({{ dev.id }}_presence).publish_state(dev.online ? (dev.light_on ? \"在线 · 有光\" : \"在线 · 无光\") : (dev.ever_seen ? \"离线 · 灯光状态未知\" : \"等待首次广播\"));\n"
+        "              } {% if not loop.last %}else {% endif %}\n"
+        "              {% endfor %}\n"
+        "          });\n"
+        "          {% for dev in devices %}\n"
+        "          id({{ dev.id }}_online).publish_state(false);\n"
+        "          id({{ dev.id }}_presence).publish_state(\"等待首次广播\");\n"
+        "          {% endfor %}\n"
+        "          // 小米 Mesh 本地引擎: 注入发送函数 + 配置密钥/身份\n"
+        "          mesh_set_sender([](const std::string &hex) { id(tx).send_mesh_hex(hex); });\n"
+        "          g_mesh.configure(MESH_NET_KEY, MESH_APP_KEY, MESH_SRC_ADDR, MESH_IV_INDEX, MESH_SEQ_START);\n"
+        "          ESP_LOGI(\"mesh\", \"local engine ready: midea=%d rooms, xiaomi=%d lights\", DEVICE_COUNT, MESH_LIGHT_COUNT);\n"
+        "\n"
+        "# ===================== ESP32 =====================\n"
+        "esp32:\n"
+        "  board: esp32dev\n"
+        "  flash_size: 4MB\n"
+        "  framework:\n"
+        "    type: arduino\n"
+        "    sdkconfig_options:\n"
+        "      # 强制单核模式，防止双核初始化导致崩溃\n"
+        "      CONFIG_FREERTOS_UNICORE: y\n"
+        "    advanced:\n"
+        "      ignore_efuse_mac_crc: true\n"
+        "      ignore_efuse_custom_mac: true\n"
+        "\n"
+        "logger:\n"
+        "  baud_rate: 0\n"
+        "  level: INFO\n"
+        "\n"
+        "wifi:\n"
+        "  ssid: !secret wifi_ssid\n"
+        "  password: !secret wifi_password\n"
+        "  fast_connect: true\n"
+        "  power_save_mode: none\n"
+        "  ap:\n"
+        "    ssid: \"${device_name} Fallback\"\n"
+        "    password: \"12345678\"\n"
+        "\n"
+        "captive_portal:\n"
+        "web_server:\n"
+        "  port: 80\n"
+        "ota:\n"
+        "  - platform: esphome\n"
+        "api:\n"
+        "  reboot_timeout: 0s\n"
+        "  custom_services: true\n"
+        "  homeassistant_services: true\n"
+        "  services:\n"
+        "    # ---- 小米 Mesh 本地控制 (无需 HA 参与) ----\n"
+        "    - service: mesh_onoff\n"
+        "      variables: { light_index: int, is_on: bool }\n"
+        "      then:\n"
         "        - lambda: 'mesh_onoff(light_index, is_on);'\n"
-        '    - service: mesh_brightness\n'
-        '      variables: { light_index: int, pct: int }\n'
-        '      then:\n'
+        "    - service: mesh_brightness\n"
+        "      variables: { light_index: int, pct: int }\n"
+        "      then:\n"
         "        - lambda: 'mesh_brightness(light_index, (uint8_t) pct);'\n"
-        '    - service: mesh_color_temp\n'
-        '      variables: { light_index: int, kelvin: int }\n'
-        '      then:\n'
+        "    - service: mesh_color_temp\n"
+        "      variables: { light_index: int, kelvin: int }\n"
+        "      then:\n"
         "        - lambda: 'mesh_color_temp(light_index, (uint16_t) kelvin);'\n"
-        '    # ---- 美的控制 (无需 MQTT，直接经 API 调用) ----\n'
-        '    - service: midea_onoff\n'
-        '      variables: { room: int, is_on: bool }\n'
-        '      then:\n'
-        '        - lambda: |-\n'
-        '            if (room < 0 || room >= DEVICE_COUNT) return;\n'
-        '            g_devices[room].light_on = is_on;\n'
-        '            ble_queue_add(is_on ? g_devices[room].cmd_light_on() : g_devices[room].cmd_light_off());\n'
-        '    - service: midea_brightness\n'
-        '      variables: { room: int, pct: int }\n'
-        '      then:\n'
-        '        - lambda: |-\n'
-        '            if (room < 0 || room >= DEVICE_COUNT) return;\n'
-        '            g_devices[room].brightness = (uint8_t) pct; g_devices[room].light_on = true;\n'
-        '            ble_queue_add(g_devices[room].cmd_brightness((uint8_t) pct));\n'
-        '    - service: midea_color_temp\n'
-        '      variables: { room: int, kelvin: int }\n'
-        '      then:\n'
-        '        - lambda: |-\n'
-        '            if (room < 0 || room >= DEVICE_COUNT) return;\n'
-        '            g_devices[room].color_temp = (uint16_t) kelvin;\n'
-        '            ble_queue_add(g_devices[room].cmd_color_temp((uint16_t) kelvin));\n'
-        '    - service: midea_fan\n'
-        '      variables: { room: int, is_on: bool, speed: int }\n'
-        '      then:\n'
-        '        - lambda: |-\n'
-        '            if (room < 0 || room >= DEVICE_COUNT) return;\n'
-        '            g_devices[room].fan_on = is_on;\n'
-        '            if (speed >= 1 && speed <= 6) g_devices[room].fan_speed = (uint8_t) speed;\n'
-        '            ble_queue_add(is_on ? g_devices[room].cmd_fan_on() : g_devices[room].cmd_fan_off());\n'
-        '    # ---- 原始 PDU 透传 (兼容旧 HA 集成 esphome_xiaomi_mesh) ----\n'
-        '    # 集成传入纯 net_pdu，这里补 0x2A AD 头再交给 ble_tx\n'
-        '    - service: send_mesh_pdu\n'
-        '      variables:\n'
-        '        pdu_hex: string\n'
-        '      then:\n'
-        '        - lambda: |-\n'
-        '            const size_t n = pdu_hex.size() / 2;\n'
-        '            const char *H = "0123456789abcdef";\n'
-        '            const unsigned L = (unsigned)(n + 1);\n'
-        '            char head[2] = { H[(L >> 4) & 0x0f], H[L & 0x0f] };\n'
-        '            id(tx).send_hex(std::string(head, 2) + "2a" + pdu_hex);\n'
-        '    - service: send_raw_hex\n'
-        '      variables:\n'
-        '        hex_data: string\n'
-        '      then:\n'
-        "        - lambda: 'id(tx).send_hex(hex_data);'\n"
-        '\n'
-        'external_components:\n'
-        '  - source:\n'
-        '      type: local\n'
-        '      path: components\n'
-        '  - source: github://NicoIIT/esphome-ble_adv_proxy\n'
-        '\n'
-        'ble_tx:\n'
-        '  id: tx\n'
-        'esp32_ble:\n'
-        '  io_capability: none\n'
-        '  enable_on_boot: true\n'
-        'bluetooth_proxy:\n'
-        '  active: true\n'
-        '  cache_services: true\n'
-        'ble_adv_proxy:\n'
-        '  use_max_tx_power: true\n'
-        '\n'
-        '# ===================== 全局变量 =====================\n'
-        'globals:\n'
-        '  {% for dev in devices %}\n'
-        '  - id: {{ dev.id }}_current_ct_kelvin\n'
-        '    type: int\n'
-        '    restore_value: no\n'
+        "    # ---- 美的控制 (无需 MQTT，直接经 API 调用) ----\n"
+        "    - service: midea_onoff\n"
+        "      variables: { room: int, is_on: bool }\n"
+        "      then:\n"
+        "        - lambda: |-\n"
+        "            if (room < 0 || room >= DEVICE_COUNT) return;\n"
+        "            if (midea_device_offline(g_devices[room])) return;\n"
+        "            g_devices[room].light_on = is_on;\n"
+        "            ble_queue_add(is_on ? g_devices[room].cmd_light_on() : g_devices[room].cmd_light_off());\n"
+        "    - service: midea_brightness\n"
+        "      variables: { room: int, pct: int }\n"
+        "      then:\n"
+        "        - lambda: |-\n"
+        "            if (room < 0 || room >= DEVICE_COUNT) return;\n"
+        "            if (midea_device_offline(g_devices[room])) return;\n"
+        "            g_devices[room].brightness = (uint8_t) pct; g_devices[room].light_on = true;\n"
+        "            ble_queue_add(g_devices[room].cmd_brightness((uint8_t) pct));\n"
+        "    - service: midea_color_temp\n"
+        "      variables: { room: int, kelvin: int }\n"
+        "      then:\n"
+        "        - lambda: |-\n"
+        "            if (room < 0 || room >= DEVICE_COUNT) return;\n"
+        "            if (midea_device_offline(g_devices[room])) return;\n"
+        "            g_devices[room].color_temp = (uint16_t) kelvin;\n"
+        "            ble_queue_add(g_devices[room].cmd_color_temp((uint16_t) kelvin));\n"
+        "    - service: midea_fan\n"
+        "      variables: { room: int, is_on: bool, speed: int }\n"
+        "      then:\n"
+        "        - lambda: |-\n"
+        "            if (room < 0 || room >= DEVICE_COUNT) return;\n"
+        "            if (midea_device_offline(g_devices[room])) return;\n"
+        "            g_devices[room].fan_on = is_on;\n"
+        "            if (speed >= 1 && speed <= 6) g_devices[room].fan_speed = (uint8_t) speed;\n"
+        "            ble_queue_add(is_on ? g_devices[room].cmd_fan_on() : g_devices[room].cmd_fan_off());\n"
+        "    # ---- 原始 PDU 透传 (兼容旧 HA 集成 esphome_xiaomi_mesh) ----\n"
+        "    # 集成传入纯 net_pdu，这里补 0x2A AD 头再交给 ble_tx\n"
+        "    - service: send_mesh_pdu\n"
+        "      variables:\n"
+        "        pdu_hex: string\n"
+        "      then:\n"
+        "        - lambda: |-\n"
+        "            const size_t n = pdu_hex.size() / 2;\n"
+        "            const char *H = \"0123456789abcdef\";\n"
+        "            const unsigned L = (unsigned)(n + 1);\n"
+        "            char head[2] = { H[(L >> 4) & 0x0f], H[L & 0x0f] };\n"
+        "            id(tx).send_mesh_hex(std::string(head, 2) + \"2a\" + pdu_hex);\n"
+        "    - service: send_raw_hex\n"
+        "      variables:\n"
+        "        hex_data: string\n"
+        "      then:\n"
+        "        - lambda: 'id(tx).send_mesh_hex(hex_data);'\n"
+        "\n"
+        "external_components:\n"
+        "  - source:\n"
+        "      type: local\n"
+        "      path: components\n"
+        "  - source: github://NicoIIT/esphome-ble_adv_proxy\n"
+        "\n"
+        "ble_tx:\n"
+        "  id: tx\n"
+        "esp32_ble:\n"
+        "  io_capability: none\n"
+        "  enable_on_boot: true\n"
+        "bluetooth_proxy:\n"
+        "  active: true\n"
+        "  cache_services: true\n"
+        "ble_adv_proxy:\n"
+        "  use_max_tx_power: true\n"
+        "\n"
+        "# ===================== 全局变量 =====================\n"
+        "globals:\n"
+        "  {% for dev in devices %}\n"
+        "  - id: {{ dev.id }}_current_ct_kelvin\n"
+        "    type: int\n"
+        "    restore_value: no\n"
         "    initial_value: '4600'\n"
-        '  {% endfor %}\n'
-        '  {% if variant_cfg.with_button %}\n'
-        '  # 有按键版: 当前选中的小米灯索引 + 美的房间索引\n'
-        '  - id: cur_mesh_light\n'
-        '    type: int\n'
-        '    restore_value: no\n'
+        "  {% endfor %}\n"
+        "  {% if variant_cfg.with_button %}\n"
+        "  # 有按键版: 当前选中的小米灯索引 + 美的房间索引\n"
+        "  - id: cur_mesh_light\n"
+        "    type: int\n"
+        "    restore_value: no\n"
         "    initial_value: '0'\n"
-        '  - id: cur_room\n'
-        '    type: int\n'
-        '    restore_value: no\n'
+        "  - id: cur_room\n"
+        "    type: int\n"
+        "    restore_value: no\n"
         "    initial_value: '0'\n"
-        '  # LED 状态机: 反馈颜色 0=灭/1=蓝/2=白/3=蓝白, 反馈截止毫秒, HA在线标志\n'
-        '  - id: led_fb_color\n'
-        '    type: int\n'
-        '    restore_value: no\n'
+        "  # LED 状态机: 反馈颜色 0=灭/1=蓝/2=白/3=蓝白, 反馈截止毫秒, HA在线标志\n"
+        "  - id: led_fb_color\n"
+        "    type: int\n"
+        "    restore_value: no\n"
         "    initial_value: '0'\n"
-        '  - id: led_fb_until\n'
-        '    type: uint32_t\n'
-        '    restore_value: no\n'
+        "  - id: led_fb_until\n"
+        "    type: uint32_t\n"
+        "    restore_value: no\n"
         "    initial_value: '0'\n"
-        '  - id: led_ha_online\n'
-        '    type: bool\n'
-        '    restore_value: no\n'
+        "  - id: led_ha_online\n"
+        "    type: bool\n"
+        "    restore_value: no\n"
         "    initial_value: 'false'\n"
-        '  {% endif %}\n'
-        '\n'
-        '# ===================== 巴法云 MQTT =====================\n'
-        'mqtt:\n'
-        '  id: bemfa\n'
-        '  broker: bemfa.com\n'
-        '  port: 9501\n'
-        '  username: !secret mqtt_username\n'
-        '  password: !secret mqtt_password\n'
-        '  client_id: !secret mqtt_client_id\n'
-        '  keepalive: 30s\n'
-        '  discovery: false\n'
-        '  birth_message:\n'
-        '  will_message:\n'
-        '  on_connect:\n'
-        '    - delay: 2s\n'
+        "  {% endif %}\n"
+        "\n"
+        "# ===================== 巴法云 MQTT =====================\n"
+        "mqtt:\n"
+        "  id: bemfa\n"
+        "  broker: bemfa.com\n"
+        "  port: 9501\n"
+        "  username: !secret mqtt_username\n"
+        "  password: !secret mqtt_password\n"
+        "  client_id: !secret mqtt_client_id\n"
+        "  keepalive: 30s\n"
+        "  discovery: false\n"
+        "  birth_message:\n"
+        "  will_message:\n"
+        "  on_connect:\n"
+        "    - delay: 2s\n"
         "    - lambda: 'publish_all_devices();'\n"
-        '  on_message:\n'
-        '    {% for dev in devices %}\n'
-        '    - topic: "{{ dev.light_topic }}"\n'
-        '      then:\n'
+        "  on_message:\n"
+        "    {% for dev in devices %}\n"
+        "    - topic: \"{{ dev.light_topic }}\"\n"
+        "      then:\n"
         "        - lambda: 'handle_light_mqtt({{ loop.index0 }}, x);'\n"
-        '    - topic: "{{ dev.fan_topic }}"\n'
-        '      then:\n'
+        "    - topic: \"{{ dev.fan_topic }}\"\n"
+        "      then:\n"
         "        - lambda: 'handle_fan_mqtt({{ loop.index0 }}, x);'\n"
-        '    {% endfor %}\n'
-        '\n'
-        '# ===================== BLE 扫描 =====================\n'
-        'esp32_ble_tracker:\n'
-        '  scan_parameters:\n'
-        '    interval: 160ms\n'
-        '    window: 60ms\n'
-        '    active: false\n'
-        '  on_ble_advertise:\n'
-        '    - then:\n'
-        '        - lambda: |-\n'
-        '            auto datas = x.get_manufacturer_datas();\n'
-        '            for (auto &data : datas) parse_ble_advertisement(data.data);\n'
-        '\n'
-        '# ===================== 定时任务 =====================\n'
-        'interval:\n'
-        '  - interval: 60s\n'
-        '    then:\n'
+        "    {% endfor %}\n"
+        "\n"
+        "# ===================== BLE 扫描 =====================\n"
+        "esp32_ble_tracker:\n"
+        "  scan_parameters:\n"
+        "    interval: 160ms\n"
+        "    window: 60ms\n"
+        "    active: false\n"
+        "  on_ble_advertise:\n"
+        "    - then:\n"
+        "        - lambda: |-\n"
+        "            auto datas = x.get_manufacturer_datas();\n"
+        "            for (auto &data : datas) parse_ble_advertisement(data.data);\n"
+        "\n"
+        "# ===================== 定时任务 =====================\n"
+        "interval:\n"
+        "  - interval: 1s\n"
+        "    then:\n"
+        "      - lambda: 'tick_device_presence();'\n"
+        "  - interval: 60s\n"
+        "    then:\n"
         "      - lambda: 'tick_heartbeat();'\n"
-        '  {% if variant_cfg.with_button %}\n'
-        '  # 有按键版 LED 状态机 (100ms tick):\n'
-        '  #   优先级: 按键反馈闪(800ms) > HA离线白灯慢闪 > 在线常灭\n'
-        '  #   单击=蓝闪 / 双击=白闪 / 长按=蓝白双闪\n'
-        '  #   只在灯状态变化时写硬件, 避免高频 API 刷屏\n'
-        '  - interval: 100ms\n'
-        '    then:\n'
-        '      - lambda: |-\n'
-        '          static uint32_t last_tick = 0;\n'
-        '          static bool phase = false, last_b = false, last_w = false;\n'
-        '          const uint32_t now = millis();\n'
-        '          const bool fb = (now < id(led_fb_until)) && (id(led_fb_color) > 0);\n'
-        '          const bool online = id(ha_status).state;\n'
-        '          id(led_ha_online) = online;\n'
-        '          bool want_b = false, want_w = false;\n'
-        '          if (fb) {\n'
-        '            phase = (now / 200) % 2 == 0;          // 反馈: 200ms 翻转, 800ms 内闪 4 次\n'
-        '            const int c = id(led_fb_color);\n'
-        '            if (c == 1) want_b = phase;            // 单击 -> 蓝\n'
-        '            else if (c == 2) want_w = phase;       // 双击 -> 白\n'
-        '            else if (c == 3) { want_b = phase; want_w = phase; }  // 长按 -> 蓝白双闪\n'
-        '          } else if (!online) {\n'
-        '            if (now - last_tick >= 800) { phase = !phase; last_tick = now; }\n'
-        '            want_w = phase;                        // 离线 -> 白灯 0.8s 慢闪\n'
-        '          }\n'
-        '          // 在线且无反馈 -> 双灭 (want_b/want_w 保持 false)\n'
-        '          if (want_b != last_b) {\n'
-        '            if (want_b) id(blue_led).turn_on().perform(); else id(blue_led).turn_off().perform();\n'
-        '            last_b = want_b;\n'
-        '          }\n'
-        '          if (want_w != last_w) {\n'
-        '            if (want_w) id(white_led).turn_on().perform(); else id(white_led).turn_off().perform();\n'
-        '            last_w = want_w;\n'
-        '          }\n'
-        '  {% endif %}\n'
-        '\n'
-        '# ===================== 每个房间的实体 =====================\n'
-        'packages:\n'
-        '  {% for dev in devices %}\n'
-        '  room_{{ dev.id }}: !include { file: templates/room.yaml, vars: { room_id: {{ dev.id }}, room_name: "{{ dev.name }}", device_index: {{ loop.index0 }} } }\n'
-        '  {% endfor %}\n'
-        '\n'
-        '# ===================== 有按键版: 4 键 + 蓝白 LED =====================\n'
-        '{% if variant_cfg.with_button %}\n'
-        'output:\n'
-        '  - platform: gpio\n'
-        '    id: blue_led_out\n'
-        '    pin: {number: GPIO27, inverted: true}\n'
-        '  - platform: gpio\n'
-        '    id: white_led_out\n'
-        '    pin: {number: GPIO26, inverted: true}\n'
-        '\n'
-        'light:\n'
-        '  - platform: binary\n'
-        '    name: "Blue LED"\n'
-        '    id: blue_led\n'
-        '    output: blue_led_out\n'
-        '    restore_mode: RESTORE_DEFAULT_OFF\n'
-        '  - platform: binary\n'
-        '    name: "White LED"\n'
-        '    id: white_led\n'
-        '    output: white_led_out\n'
-        '    restore_mode: RESTORE_DEFAULT_OFF\n'
-        '\n'
-        '# LED 逻辑全部由下方 interval 状态机驱动, 不再用阻塞式 while 脚本,\n'
-        '# 避免"离线慢闪"和"按键反馈闪"争抢同一个灯。\n'
-        '# 反馈颜色由按键 lambda 写入 led_fb_color (1=蓝/2=白/3=蓝白) + led_fb_until。\n'
-        '\n'
-        'binary_sensor:\n'
-        '  # HA 在线检测: 有 API 客户端(HA)连接时为 ON, 否则 OFF。\n'
-        '  # WiFi 断开时 API 必然断开, HA 关闭时 API 也断开 —— 一个传感器覆盖两种情况。\n'
-        '  - platform: status\n'
-        '    id: ha_status\n'
-        '    name: "HA Link"\n'
-        '\n'
-        '  # KEY1 GPIO34: 短按=当前小米灯开关 / 双击=下一盏小米灯 / 长按=小米灯全开\n'
-        '  - platform: gpio\n'
-        '    id: key1\n'
-        '    name: "KEY1"\n'
-        '    pin: {number: GPIO34, inverted: true}\n'
-        '    filters:\n'
-        '      - delayed_on: 20ms\n'
-        '      - delayed_off: 20ms\n'
-        '    on_multi_click:\n'
-        '      - timing:\n'
-        '          - ON for at least 8s\n'
-        '        then:  # 超长按 + KEY4 = 恢复出厂\n'
-        '          - if:\n'
-        '              condition:\n'
-        '                binary_sensor.is_on: key4\n'
-        '              then:\n'
-        '                - lambda: |-\n'
-        '                    for (int i = 0; i < MESH_LIGHT_COUNT; i++) mesh_onoff(i, false);\n'
-        '                    App.reboot();\n'
-        '      - timing:\n'
-        '          - ON for at least 1.5s\n'
-        '        then:  # 长按: 所有小米灯全开 (反馈: 蓝白双闪)\n'
-        '          - lambda: |-\n'
-        '              for (int i = 0; i < MESH_LIGHT_COUNT; i++) mesh_onoff(i, true);\n'
-        '              id(led_fb_color) = 3; id(led_fb_until) = millis() + 800;\n'
-        '      - timing:\n'
-        '          - ON for at most 0.5s\n'
-        '          - OFF for at most 0.3s\n'
-        '          - ON for at most 0.5s\n'
-        '          - OFF for at least 0.3s\n'
-        '        then:  # 双击: 切到下一盏小米灯 (反馈: 白闪)\n'
-        '          - lambda: |-\n'
-        '              id(cur_mesh_light) = (id(cur_mesh_light) + 1) % MESH_LIGHT_COUNT;\n'
-        '              id(led_fb_color) = 2; id(led_fb_until) = millis() + 800;\n'
-        '      - timing:\n'
-        '          - ON for at most 0.5s\n'
-        '          - OFF for at least 0.3s\n'
-        '        then:  # 短按: 当前小米灯开关 (反馈: 蓝闪)\n'
-        '          - lambda: |-\n'
-        '              static bool st = false; st = !st;\n'
-        '              mesh_onoff(id(cur_mesh_light), st);\n'
-        '              id(led_fb_color) = 1; id(led_fb_until) = millis() + 800;\n'
-        '\n'
-        '  # KEY2 GPIO35: 短按=当前小米灯亮度+ / 双击=亮度- / 长按=小米灯全关 / 5连击=安全重启\n'
-        '  - platform: gpio\n'
-        '    id: key2\n'
-        '    name: "KEY2"\n'
-        '    pin: {number: GPIO35, inverted: true}\n'
-        '    filters:\n'
-        '      - delayed_on: 20ms\n'
-        '      - delayed_off: 20ms\n'
-        '    on_multi_click:\n'
-        '      - timing:\n'
-        '          - ON for at least 1.5s\n'
-        '        then:  # 长按: 所有小米灯全关 (反馈: 蓝白双闪)\n'
-        '          - lambda: |-\n'
-        '              for (int i = 0; i < MESH_LIGHT_COUNT; i++) mesh_onoff(i, false);\n'
-        '              id(led_fb_color) = 3; id(led_fb_until) = millis() + 800;\n'
-        '      - timing:\n'
-        '          - ON for at most 0.5s\n'
-        '          - OFF for at most 0.3s\n'
-        '          - ON for at most 0.5s\n'
-        '          - OFF for at least 0.3s\n'
-        '        then:  # 双击: 亮度减 (反馈: 白闪)\n'
-        '          - lambda: |-\n'
-        '              static uint8_t br = 80; br = br > 10 ? br - 10 : 10;\n'
-        '              mesh_brightness(id(cur_mesh_light), br);\n'
-        '              id(led_fb_color) = 2; id(led_fb_until) = millis() + 800;\n'
-        '      - timing:\n'
-        '          - ON for at most 0.5s\n'
-        '          - OFF for at least 0.3s\n'
-        '        then:  # 短按: 亮度加 + 5连击安全重启 (反馈: 蓝闪)\n'
-        '          - lambda: |-\n'
-        '              static int tap = 0; static uint8_t br = 50;\n'
-        '              br = br < 100 ? br + 10 : 100; mesh_brightness(id(cur_mesh_light), br);\n'
-        '              id(led_fb_color) = 1; id(led_fb_until) = millis() + 800;\n'
-        '              tap++;\n'
-        '              if (tap >= 5) { tap = 0; for (int j = 0; j < 8; j++) { id(blue_led).toggle(); delay(150); } App.safe_reboot(); }\n'
-        '              else { delay(5000); tap = 0; }\n'
-        '\n'
-        '  # KEY3 GPIO32: 短按=切下一个美的房间 / 双击=当前房间灯开关 / 长按=当前房间风扇开关\n'
-        '  - platform: gpio\n'
-        '    id: key3\n'
-        '    name: "KEY3"\n'
-        '    pin: {number: GPIO32, inverted: true}\n'
-        '    filters:\n'
-        '      - delayed_on: 20ms\n'
-        '      - delayed_off: 20ms\n'
-        '    on_multi_click:\n'
-        '      - timing:\n'
-        '          - ON for at least 1.5s\n'
-        '        then:  # 长按: 当前美的房间风扇开关 (反馈: 蓝白双闪)\n'
-        '          - lambda: |-\n'
-        '              auto &d = g_devices[id(cur_room)]; d.fan_on = !d.fan_on;\n'
-        '              if (d.fan_speed < 1) d.fan_speed = 1;\n'
-        '              ble_queue_add(d.fan_on ? d.cmd_fan_on() : d.cmd_fan_off());\n'
-        '              id(led_fb_color) = 3; id(led_fb_until) = millis() + 800;\n'
-        '      - timing:\n'
-        '          - ON for at most 0.5s\n'
-        '          - OFF for at most 0.3s\n'
-        '          - ON for at most 0.5s\n'
-        '          - OFF for at least 0.3s\n'
-        '        then:  # 双击: 当前美的房间灯开关 (反馈: 白闪)\n'
-        '          - lambda: |-\n'
-        '              auto &d = g_devices[id(cur_room)]; d.light_on = !d.light_on;\n'
-        '              if (d.brightness < 1) d.brightness = 50;\n'
-        '              ble_queue_add(d.light_on ? d.cmd_light_on() : d.cmd_light_off());\n'
-        '              id(led_fb_color) = 2; id(led_fb_until) = millis() + 800;\n'
-        '      - timing:\n'
-        '          - ON for at most 0.5s\n'
-        '          - OFF for at least 0.3s\n'
-        '        then:  # 短按: 切下一个美的房间 (反馈: 蓝闪)\n'
-        '          - lambda: |-\n'
-        '              id(cur_room) = (id(cur_room) + 1) % DEVICE_COUNT;\n'
-        '              id(led_fb_color) = 1; id(led_fb_until) = millis() + 800;\n'
-        '\n'
-        '  # KEY4 GPIO33: 短按=风扇风速循环 / 双击=色温切换 / 长按=(配合KEY1恢复出厂)\n'
-        '  - platform: gpio\n'
-        '    id: key4\n'
-        '    name: "KEY4"\n'
-        '    pin: {number: GPIO33, inverted: true}\n'
-        '    filters:\n'
-        '      - delayed_on: 20ms\n'
-        '      - delayed_off: 20ms\n'
-        '    on_multi_click:\n'
-        '      - timing:\n'
-        '          - ON for at least 1.5s\n'
-        '        then:  # 长按: 空 (配合 KEY1 超长按触发恢复出厂) (反馈: 蓝白双闪)\n'
-        '          - lambda: |-\n'
-        '              ESP_LOGI("key4", "hold (with KEY1 = factory reset)");\n'
-        '              id(led_fb_color) = 3; id(led_fb_until) = millis() + 800;\n'
-        '      - timing:\n'
-        '          - ON for at most 0.5s\n'
-        '          - OFF for at most 0.3s\n'
-        '          - ON for at most 0.5s\n'
-        '          - OFF for at least 0.3s\n'
-        '        then:  # 双击: 当前美的房间色温 2700 <-> 6500 (反馈: 白闪)\n'
-        '          - lambda: |-\n'
-        '              auto &d = g_devices[id(cur_room)];\n'
-        '              d.color_temp = (d.color_temp >= 5000) ? 2700 : 6500;\n'
-        '              ble_queue_add(d.cmd_color_temp(d.color_temp));\n'
-        '              id(led_fb_color) = 2; id(led_fb_until) = millis() + 800;\n'
-        '      - timing:\n'
-        '          - ON for at most 0.5s\n'
-        '          - OFF for at least 0.3s\n'
-        '        then:  # 短按: 当前美的房间风速循环 (反馈: 蓝闪)\n'
-        '          - lambda: |-\n'
-        '              auto &d = g_devices[id(cur_room)];\n'
-        '              d.fan_speed = d.fan_speed >= 6 ? 1 : d.fan_speed + 1;\n'
-        '              d.fan_on = true;\n'
-        '              ble_queue_add(d.cmd_fan_on());\n'
-        '              id(led_fb_color) = 1; id(led_fb_until) = millis() + 800;\n'
-        '{% endif %}\n'
-        '\n'
-        '# ===================== 全局传感器 =====================\n'
-        'sensor:\n'
-        '  - platform: uptime\n'
-        '    name: "Uptime"\n'
-        '    update_interval: 60s\n'
-        '  - platform: internal_temperature\n'
-        '    name: "ESP32 Temp"\n'
-        '    unit_of_measurement: "°C"\n'
-        '    accuracy_decimals: 1\n'
-        '    update_interval: 60s\n'
-        '  - platform: wifi_signal\n'
-        '    name: "WiFi dBm"\n'
-        '    id: wifi_signal_db\n'
-        '    update_interval: 60s\n'
-        '  - platform: copy\n'
-        '    source_id: wifi_signal_db\n'
-        '    name: "WiFi Pct"\n'
-        '    filters:\n'
-        '      - lambda: return min(max(2*(x+100.0),0.0),100.0);\n'
-        '    unit_of_measurement: "%"\n'
-        '    accuracy_decimals: 0\n'
-        '\n'
-        'text_sensor:\n'
-        '  - platform: template\n'
-        '    name: "Build Time"\n'
-        '    lambda: \'return {"${build_time}"};\'\n'
-        '    update_interval: 3600s\n'
-        '  - platform: version\n'
-        '    name: "ESPHome Ver"\n'
-        '    hide_timestamp: true\n'
-        '  - platform: wifi_info\n'
-        '    ip_address:\n'
-        '      name: "ESP IP"\n'
-        '    ssid:\n'
-        '      name: "ESP SSID"\n'
-        '\n'
-        'button:\n'
-        '  - platform: restart\n'
-        '    name: "Restart GW"\n'
-        '    icon: mdi:restart\n'
-        '    entity_category: diagnostic\n'
+        "  {% if variant_cfg.with_button %}\n"
+        "  # 有按键版 LED 状态机 (100ms tick):\n"
+        "  #   优先级: 按键反馈闪(800ms) > HA离线白灯慢闪 > 在线常灭\n"
+        "  #   单击=蓝闪 / 双击=白闪 / 长按=蓝白双闪\n"
+        "  #   只在灯状态变化时写硬件, 避免高频 API 刷屏\n"
+        "  - interval: 100ms\n"
+        "    then:\n"
+        "      - lambda: |-\n"
+        "          static uint32_t last_tick = 0;\n"
+        "          static bool phase = false, last_b = false, last_w = false;\n"
+        "          const uint32_t now = millis();\n"
+        "          const bool fb = (now < id(led_fb_until)) && (id(led_fb_color) > 0);\n"
+        "          const bool online = id(ha_status).state;\n"
+        "          id(led_ha_online) = online;\n"
+        "          bool want_b = false, want_w = false;\n"
+        "          if (fb) {\n"
+        "            phase = (now / 200) % 2 == 0;          // 反馈: 200ms 翻转, 800ms 内闪 4 次\n"
+        "            const int c = id(led_fb_color);\n"
+        "            if (c == 1) want_b = phase;            // 单击 -> 蓝\n"
+        "            else if (c == 2) want_w = phase;       // 双击 -> 白\n"
+        "            else if (c == 3) { want_b = phase; want_w = phase; }  // 长按 -> 蓝白双闪\n"
+        "          } else if (!online) {\n"
+        "            if (now - last_tick >= 800) { phase = !phase; last_tick = now; }\n"
+        "            want_w = phase;                        // 离线 -> 白灯 0.8s 慢闪\n"
+        "          }\n"
+        "          // 在线且无反馈 -> 双灭 (want_b/want_w 保持 false)\n"
+        "          if (want_b != last_b) {\n"
+        "            if (want_b) id(blue_led).turn_on().perform(); else id(blue_led).turn_off().perform();\n"
+        "            last_b = want_b;\n"
+        "          }\n"
+        "          if (want_w != last_w) {\n"
+        "            if (want_w) id(white_led).turn_on().perform(); else id(white_led).turn_off().perform();\n"
+        "            last_w = want_w;\n"
+        "          }\n"
+        "  {% endif %}\n"
+        "\n"
+        "# ===================== 每个房间的实体 =====================\n"
+        "packages:\n"
+        "  {% for dev in devices %}\n"
+        "  room_{{ dev.id }}: !include { file: templates/room.yaml, vars: { room_id: {{ dev.id }}, room_name: \"{{ dev.name }}\", device_index: {{ loop.index0 }} } }\n"
+        "  {% endfor %}\n"
+        "\n"
+        "# ===================== 有按键版: 4 键 + 蓝白 LED =====================\n"
+        "{% if variant_cfg.with_button %}\n"
+        "output:\n"
+        "  - platform: gpio\n"
+        "    id: blue_led_out\n"
+        "    pin: {number: GPIO27, inverted: true}\n"
+        "  - platform: gpio\n"
+        "    id: white_led_out\n"
+        "    pin: {number: GPIO26, inverted: true}\n"
+        "\n"
+        "light:\n"
+        "  - platform: binary\n"
+        "    name: \"Blue LED\"\n"
+        "    id: blue_led\n"
+        "    output: blue_led_out\n"
+        "    restore_mode: RESTORE_DEFAULT_OFF\n"
+        "  - platform: binary\n"
+        "    name: \"White LED\"\n"
+        "    id: white_led\n"
+        "    output: white_led_out\n"
+        "    restore_mode: RESTORE_DEFAULT_OFF\n"
+        "\n"
+        "# LED 逻辑全部由下方 interval 状态机驱动, 不再用阻塞式 while 脚本,\n"
+        "# 避免\"离线慢闪\"和\"按键反馈闪\"争抢同一个灯。\n"
+        "# 反馈颜色由按键 lambda 写入 led_fb_color (1=蓝/2=白/3=蓝白) + led_fb_until。\n"
+        "\n"
+        "binary_sensor:\n"
+        "  # HA 在线检测: 有 API 客户端(HA)连接时为 ON, 否则 OFF。\n"
+        "  # WiFi 断开时 API 必然断开, HA 关闭时 API 也断开 —— 一个传感器覆盖两种情况。\n"
+        "  - platform: status\n"
+        "    id: ha_status\n"
+        "    name: \"HA Link\"\n"
+        "\n"
+        "  # KEY1 GPIO34: 短按=当前小米灯开关 / 双击=下一盏小米灯 / 长按=小米灯全开\n"
+        "  - platform: gpio\n"
+        "    id: key1\n"
+        "    name: \"KEY1\"\n"
+        "    pin: {number: GPIO34, inverted: true}\n"
+        "    filters:\n"
+        "      - delayed_on: 20ms\n"
+        "      - delayed_off: 20ms\n"
+        "    on_multi_click:\n"
+        "      - timing:\n"
+        "          - ON for at least 8s\n"
+        "        then:  # 超长按 + KEY4 = 恢复出厂\n"
+        "          - if:\n"
+        "              condition:\n"
+        "                binary_sensor.is_on: key4\n"
+        "              then:\n"
+        "                - lambda: |-\n"
+        "                    for (int i = 0; i < MESH_LIGHT_COUNT; i++) mesh_onoff(i, false);\n"
+        "                    App.reboot();\n"
+        "      - timing:\n"
+        "          - ON for at least 1.5s\n"
+        "        then:  # 长按: 所有小米灯全开 (反馈: 蓝白双闪)\n"
+        "          - lambda: |-\n"
+        "              for (int i = 0; i < MESH_LIGHT_COUNT; i++) mesh_onoff(i, true);\n"
+        "              id(led_fb_color) = 3; id(led_fb_until) = millis() + 800;\n"
+        "      - timing:\n"
+        "          - ON for at most 0.5s\n"
+        "          - OFF for at most 0.3s\n"
+        "          - ON for at most 0.5s\n"
+        "          - OFF for at least 0.3s\n"
+        "        then:  # 双击: 切到下一盏小米灯 (反馈: 白闪)\n"
+        "          - lambda: |-\n"
+        "              id(cur_mesh_light) = (id(cur_mesh_light) + 1) % MESH_LIGHT_COUNT;\n"
+        "              id(led_fb_color) = 2; id(led_fb_until) = millis() + 800;\n"
+        "      - timing:\n"
+        "          - ON for at most 0.5s\n"
+        "          - OFF for at least 0.3s\n"
+        "        then:  # 短按: 当前小米灯开关 (反馈: 蓝闪)\n"
+        "          - lambda: |-\n"
+        "              static bool st = false; st = !st;\n"
+        "              mesh_onoff(id(cur_mesh_light), st);\n"
+        "              id(led_fb_color) = 1; id(led_fb_until) = millis() + 800;\n"
+        "\n"
+        "  # KEY2 GPIO35: 短按=当前小米灯亮度+ / 双击=亮度- / 长按=小米灯全关 / 5连击=安全重启\n"
+        "  - platform: gpio\n"
+        "    id: key2\n"
+        "    name: \"KEY2\"\n"
+        "    pin: {number: GPIO35, inverted: true}\n"
+        "    filters:\n"
+        "      - delayed_on: 20ms\n"
+        "      - delayed_off: 20ms\n"
+        "    on_multi_click:\n"
+        "      - timing:\n"
+        "          - ON for at least 1.5s\n"
+        "        then:  # 长按: 所有小米灯全关 (反馈: 蓝白双闪)\n"
+        "          - lambda: |-\n"
+        "              for (int i = 0; i < MESH_LIGHT_COUNT; i++) mesh_onoff(i, false);\n"
+        "              id(led_fb_color) = 3; id(led_fb_until) = millis() + 800;\n"
+        "      - timing:\n"
+        "          - ON for at most 0.5s\n"
+        "          - OFF for at most 0.3s\n"
+        "          - ON for at most 0.5s\n"
+        "          - OFF for at least 0.3s\n"
+        "        then:  # 双击: 亮度减 (反馈: 白闪)\n"
+        "          - lambda: |-\n"
+        "              static uint8_t br = 80; br = br > 10 ? br - 10 : 10;\n"
+        "              mesh_brightness(id(cur_mesh_light), br);\n"
+        "              id(led_fb_color) = 2; id(led_fb_until) = millis() + 800;\n"
+        "      - timing:\n"
+        "          - ON for at most 0.5s\n"
+        "          - OFF for at least 0.3s\n"
+        "        then:  # 短按: 亮度加 + 5连击安全重启 (反馈: 蓝闪)\n"
+        "          - lambda: |-\n"
+        "              static int tap = 0; static uint8_t br = 50;\n"
+        "              br = br < 100 ? br + 10 : 100; mesh_brightness(id(cur_mesh_light), br);\n"
+        "              id(led_fb_color) = 1; id(led_fb_until) = millis() + 800;\n"
+        "              tap++;\n"
+        "              if (tap >= 5) { tap = 0; for (int j = 0; j < 8; j++) { id(blue_led).toggle(); delay(150); } App.safe_reboot(); }\n"
+        "              else { delay(5000); tap = 0; }\n"
+        "\n"
+        "  # KEY3 GPIO32: 短按=切下一个美的房间 / 双击=当前房间灯开关 / 长按=当前房间风扇开关\n"
+        "  - platform: gpio\n"
+        "    id: key3\n"
+        "    name: \"KEY3\"\n"
+        "    pin: {number: GPIO32, inverted: true}\n"
+        "    filters:\n"
+        "      - delayed_on: 20ms\n"
+        "      - delayed_off: 20ms\n"
+        "    on_multi_click:\n"
+        "      - timing:\n"
+        "          - ON for at least 1.5s\n"
+        "        then:  # 长按: 当前美的房间风扇开关 (反馈: 蓝白双闪)\n"
+        "          - lambda: |-\n"
+        "              auto &d = g_devices[id(cur_room)]; d.fan_on = !d.fan_on;\n"
+        "              if (d.fan_speed < 1) d.fan_speed = 1;\n"
+        "              ble_queue_add(d.fan_on ? d.cmd_fan_on() : d.cmd_fan_off());\n"
+        "              id(led_fb_color) = 3; id(led_fb_until) = millis() + 800;\n"
+        "      - timing:\n"
+        "          - ON for at most 0.5s\n"
+        "          - OFF for at most 0.3s\n"
+        "          - ON for at most 0.5s\n"
+        "          - OFF for at least 0.3s\n"
+        "        then:  # 双击: 当前美的房间灯开关 (反馈: 白闪)\n"
+        "          - lambda: |-\n"
+        "              auto &d = g_devices[id(cur_room)]; d.light_on = !d.light_on;\n"
+        "              if (d.brightness < 1) d.brightness = 50;\n"
+        "              ble_queue_add(d.light_on ? d.cmd_light_on() : d.cmd_light_off());\n"
+        "              id(led_fb_color) = 2; id(led_fb_until) = millis() + 800;\n"
+        "      - timing:\n"
+        "          - ON for at most 0.5s\n"
+        "          - OFF for at least 0.3s\n"
+        "        then:  # 短按: 切下一个美的房间 (反馈: 蓝闪)\n"
+        "          - lambda: |-\n"
+        "              id(cur_room) = (id(cur_room) + 1) % DEVICE_COUNT;\n"
+        "              id(led_fb_color) = 1; id(led_fb_until) = millis() + 800;\n"
+        "\n"
+        "  # KEY4 GPIO33: 短按=风扇风速循环 / 双击=色温切换 / 长按=(配合KEY1恢复出厂)\n"
+        "  - platform: gpio\n"
+        "    id: key4\n"
+        "    name: \"KEY4\"\n"
+        "    pin: {number: GPIO33, inverted: true}\n"
+        "    filters:\n"
+        "      - delayed_on: 20ms\n"
+        "      - delayed_off: 20ms\n"
+        "    on_multi_click:\n"
+        "      - timing:\n"
+        "          - ON for at least 1.5s\n"
+        "        then:  # 长按: 空 (配合 KEY1 超长按触发恢复出厂) (反馈: 蓝白双闪)\n"
+        "          - lambda: |-\n"
+        "              ESP_LOGI(\"key4\", \"hold (with KEY1 = factory reset)\");\n"
+        "              id(led_fb_color) = 3; id(led_fb_until) = millis() + 800;\n"
+        "      - timing:\n"
+        "          - ON for at most 0.5s\n"
+        "          - OFF for at most 0.3s\n"
+        "          - ON for at most 0.5s\n"
+        "          - OFF for at least 0.3s\n"
+        "        then:  # 双击: 当前美的房间色温 2700 <-> 6500 (反馈: 白闪)\n"
+        "          - lambda: |-\n"
+        "              auto &d = g_devices[id(cur_room)];\n"
+        "              d.color_temp = (d.color_temp >= 5000) ? 2700 : 6500;\n"
+        "              ble_queue_add(d.cmd_color_temp(d.color_temp));\n"
+        "              id(led_fb_color) = 2; id(led_fb_until) = millis() + 800;\n"
+        "      - timing:\n"
+        "          - ON for at most 0.5s\n"
+        "          - OFF for at least 0.3s\n"
+        "        then:  # 短按: 当前美的房间风速循环 (反馈: 蓝闪)\n"
+        "          - lambda: |-\n"
+        "              auto &d = g_devices[id(cur_room)];\n"
+        "              d.fan_speed = d.fan_speed >= 6 ? 1 : d.fan_speed + 1;\n"
+        "              d.fan_on = true;\n"
+        "              ble_queue_add(d.cmd_fan_on());\n"
+        "              id(led_fb_color) = 1; id(led_fb_until) = millis() + 800;\n"
+        "{% endif %}\n"
+        "\n"
+        "# ===================== 全局传感器 =====================\n"
+        "sensor:\n"
+        "  - platform: uptime\n"
+        "    name: \"Uptime\"\n"
+        "    update_interval: 60s\n"
+        "  - platform: internal_temperature\n"
+        "    name: \"ESP32 Temp\"\n"
+        "    unit_of_measurement: \"°C\"\n"
+        "    accuracy_decimals: 1\n"
+        "    update_interval: 60s\n"
+        "  - platform: wifi_signal\n"
+        "    name: \"WiFi dBm\"\n"
+        "    id: wifi_signal_db\n"
+        "    update_interval: 60s\n"
+        "  - platform: copy\n"
+        "    source_id: wifi_signal_db\n"
+        "    name: \"WiFi Pct\"\n"
+        "    filters:\n"
+        "      - lambda: return min(max(2*(x+100.0),0.0),100.0);\n"
+        "    unit_of_measurement: \"%\"\n"
+        "    accuracy_decimals: 0\n"
+        "\n"
+        "text_sensor:\n"
+        "  - platform: template\n"
+        "    name: \"Build Time\"\n"
+        "    lambda: 'return {\"${build_time}\"};'\n"
+        "    update_interval: 3600s\n"
+        "  - platform: version\n"
+        "    name: \"ESPHome Ver\"\n"
+        "    hide_timestamp: true\n"
+        "  - platform: wifi_info\n"
+        "    ip_address:\n"
+        "      name: \"ESP IP\"\n"
+        "    ssid:\n"
+        "      name: \"ESP SSID\"\n"
+        "\n"
+        "button:\n"
+        "  - platform: restart\n"
+        "    name: \"Restart GW\"\n"
+        "    icon: mdi:restart\n"
+        "    entity_category: diagnostic\n"
+        "\n"
     ),
 }
 

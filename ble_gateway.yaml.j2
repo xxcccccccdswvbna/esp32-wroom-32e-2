@@ -30,7 +30,11 @@ esphome:
           register_entity_sync([](int idx, const MideaDevice& dev) {
               {% for dev in devices %}
               if (idx == {{ loop.index0 }}) {
-                  id({{ dev.id }}_light_on).publish_state(dev.light_on); id({{ dev.id }}_fan_on).publish_state(dev.fan_on);
+                  if (dev.online) {
+                      id({{ dev.id }}_light_on).publish_state(dev.light_on); id({{ dev.id }}_fan_on).publish_state(dev.fan_on);
+                  } else if (dev.ever_seen) {
+                      id({{ dev.id }}_light_on).invalidate_state(); id({{ dev.id }}_fan_on).invalidate_state();
+                  }
                   id({{ dev.id }}_brt).publish_state(dev.brightness); id({{ dev.id }}_ct).publish_state(dev.color_temp); id({{ dev.id }}_spd).publish_state(dev.fan_speed);
                   id({{ dev.id }}_brt_n).publish_state(dev.brightness); id({{ dev.id }}_ct_n).publish_state(dev.color_temp); id({{ dev.id }}_spd_n).publish_state(dev.fan_speed);
                   id({{ dev.id }}_light_sw).publish_state(dev.light_on); id({{ dev.id }}_fan_sw).publish_state(dev.fan_on);
