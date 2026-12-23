@@ -211,8 +211,6 @@ EMBEDDED_TEMPLATES = {
         '    device_publish_bemfa(dev); if (g_sync_callback) g_sync_callback(idx, dev);\n'
         '}\n'
         '\n'
-        'static void tick_ble_queue() { ble_queue_process(); }\n'
-        '\n'
         '// 👇 修复：使用 millis()\n'
         'static void tick_heartbeat() { \n'
         '    static uint32_t last_hb = 0; \n'
