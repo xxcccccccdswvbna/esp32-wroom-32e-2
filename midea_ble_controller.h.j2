@@ -102,6 +102,8 @@ struct MideaDevice {
     int color_temp = 4600;
     bool fan_on = false;
     int fan_speed = 1;
+    // 首次收到有效广播时也同步一次，避免默认值与广播值相同而漏发 HA 初始状态。
+    bool state_initialized = false;
     uint32_t last_publish_ms = 0;
     std::string mac_str() const { return mac_bytes_to_str(mac); }
     std::string cmd_light_on() const { return midea_light_on(mac_str(), brightness, color_temp); }
@@ -173,7 +175,13 @@ static int parse_ble_device(const uint8_t* raw, size_t sz, int idx) {
         else { if(rem>=8)l=(raw[i+7]==0x01); if(rem>=13)b=raw_to_percent(raw[i+12]); if(rem>=14)c=raw_to_kelvin(raw[i+13]); if(rem>=17)f=(raw[i+16]&0x01)!=0; if(rem>=18&&f)s=raw[i+17]+1; }
         if(f&&(s<1||s>6)){int fs=0;if(rem>=16){int t=raw[i+15]+1;if(t>=1&&t<=6)fs=t;}if(fs==0&&rem>=18){int t=raw[i+17]+1;if(t>=1&&t<=6)fs=t;}s=(fs>=1&&fs<=6)?fs:1;}else if(!f)s=0;
         bool lc = dev.update_light(l, b, c); bool fc = dev.update_fan(f, s);
-        if (lc || fc) { device_publish_bemfa(dev); if (g_sync_callback) g_sync_callback(idx, dev); return idx; }
+        const bool first_report = !dev.state_initialized;
+        if (first_report) dev.state_initialized = true;
+        if (lc || fc || first_report) {
+            device_publish_bemfa(dev);
+            if (g_sync_callback) g_sync_callback(idx, dev);
+            return idx;
+        }
         return -1;
     }
     return -1;
