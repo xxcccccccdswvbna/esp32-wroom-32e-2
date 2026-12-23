@@ -148,7 +148,15 @@ static MideaDevice g_devices[DEVICE_COUNT] = {
 static void set_device_mac(int idx, const std::string& mac_str) {
     if (idx < 0 || idx >= DEVICE_COUNT || mac_str.length() != 12) return;
     MideaDevice& dev = g_devices[idx];
-    for(int i=0; i<6; i++) dev.mac[i] = (uint8_t)std::strtoul(mac_str.c_str() + i * 2, nullptr, 16);
+    for (int i = 0; i < 6; ++i) {
+        auto hexval = [](char c) -> uint8_t {
+            if (c >= '0' && c <= '9') return (uint8_t)(c - '0');
+            if (c >= 'A' && c <= 'F') return (uint8_t)(c - 'A' + 10);
+            if (c >= 'a' && c <= 'f') return (uint8_t)(c - 'a' + 10);
+            return 0;
+        };
+        dev.mac[i] = (uint8_t)((hexval(mac_str[i * 2]) << 4) | hexval(mac_str[i * 2 + 1]));
+    }
     // Cache immutable Bemfa topics once during setup.
     dev.light_up_topic = std::string(dev.light_topic) + "/up";
     dev.fan_up_topic = std::string(dev.fan_topic) + "/up";
