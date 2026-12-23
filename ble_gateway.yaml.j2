@@ -34,9 +34,15 @@ esphome:
                   id({{ dev.id }}_brt).publish_state(dev.brightness); id({{ dev.id }}_ct).publish_state(dev.color_temp); id({{ dev.id }}_spd).publish_state(dev.fan_speed);
                   id({{ dev.id }}_brt_n).publish_state(dev.brightness); id({{ dev.id }}_ct_n).publish_state(dev.color_temp); id({{ dev.id }}_spd_n).publish_state(dev.fan_speed);
                   id({{ dev.id }}_light_sw).publish_state(dev.light_on); id({{ dev.id }}_fan_sw).publish_state(dev.fan_on);
+                  id({{ dev.id }}_online).publish_state(dev.online);
+                  id({{ dev.id }}_presence).publish_state(dev.online ? (dev.light_on ? "在线 · 有光" : "在线 · 无光") : (dev.ever_seen ? "离线 · 灯光状态未知" : "等待首次广播"));
               } {% if not loop.last %}else {% endif %}
               {% endfor %}
           });
+          {% for dev in devices %}
+          id({{ dev.id }}_online).publish_state(false);
+          id({{ dev.id }}_presence).publish_state("等待首次广播");
+          {% endfor %}
           // 小米 Mesh 本地引擎: 注入发送函数 + 配置密钥/身份
           mesh_set_sender([](const std::string &hex) { id(tx).send_mesh_hex(hex); });
           g_mesh.configure(MESH_NET_KEY, MESH_APP_KEY, MESH_SRC_ADDR, MESH_IV_INDEX, MESH_SEQ_START);
@@ -97,6 +103,7 @@ api:
       then:
         - lambda: |-
             if (room < 0 || room >= DEVICE_COUNT) return;
+            if (midea_device_offline(g_devices[room])) return;
             g_devices[room].light_on = is_on;
             ble_queue_add(is_on ? g_devices[room].cmd_light_on() : g_devices[room].cmd_light_off());
     - service: midea_brightness
@@ -104,6 +111,7 @@ api:
       then:
         - lambda: |-
             if (room < 0 || room >= DEVICE_COUNT) return;
+            if (midea_device_offline(g_devices[room])) return;
             g_devices[room].brightness = (uint8_t) pct; g_devices[room].light_on = true;
             ble_queue_add(g_devices[room].cmd_brightness((uint8_t) pct));
     - service: midea_color_temp
@@ -111,6 +119,7 @@ api:
       then:
         - lambda: |-
             if (room < 0 || room >= DEVICE_COUNT) return;
+            if (midea_device_offline(g_devices[room])) return;
             g_devices[room].color_temp = (uint16_t) kelvin;
             ble_queue_add(g_devices[room].cmd_color_temp((uint16_t) kelvin));
     - service: midea_fan
@@ -118,6 +127,7 @@ api:
       then:
         - lambda: |-
             if (room < 0 || room >= DEVICE_COUNT) return;
+            if (midea_device_offline(g_devices[room])) return;
             g_devices[room].fan_on = is_on;
             if (speed >= 1 && speed <= 6) g_devices[room].fan_speed = (uint8_t) speed;
             ble_queue_add(is_on ? g_devices[room].cmd_fan_on() : g_devices[room].cmd_fan_off());
@@ -228,6 +238,9 @@ esp32_ble_tracker:
 
 # ===================== 定时任务 =====================
 interval:
+  - interval: 1s
+    then:
+      - lambda: 'tick_device_presence();'
   - interval: 60s
     then:
       - lambda: 'tick_heartbeat();'

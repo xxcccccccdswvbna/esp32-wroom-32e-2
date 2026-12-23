@@ -8,6 +8,10 @@ binary_sensor:
     name: "${room_name}风扇状态 ${room_id}_FanOn"
     id: ${room_id}_fan_on
     device_class: running
+  - platform: template
+    name: "${room_name}设备在线 ${room_id}_Online"
+    id: ${room_id}_online
+    device_class: connectivity
 
 switch:
   - platform: template
@@ -18,11 +22,13 @@ switch:
     restore_mode: RESTORE_DEFAULT_OFF
     turn_on_action:
       - lambda: |-
+          if (midea_device_offline(g_devices[${device_index}])) return;
           g_devices[${device_index}].light_on = true;
           if (g_devices[${device_index}].brightness < 1) g_devices[${device_index}].brightness = 50;
           ble_queue_add(g_devices[${device_index}].cmd_light_on());
     turn_off_action:
       - lambda: |-
+          if (midea_device_offline(g_devices[${device_index}])) return;
           g_devices[${device_index}].light_on = false;
           ble_queue_add(g_devices[${device_index}].cmd_light_off());
     lambda: 'return g_devices[${device_index}].light_on;'
@@ -35,11 +41,13 @@ switch:
     restore_mode: RESTORE_DEFAULT_OFF
     turn_on_action:
       - lambda: |-
+          if (midea_device_offline(g_devices[${device_index}])) return;
           g_devices[${device_index}].fan_on = true;
           if (g_devices[${device_index}].fan_speed < 1) g_devices[${device_index}].fan_speed = 1;
           ble_queue_add(g_devices[${device_index}].cmd_fan_on());
     turn_off_action:
       - lambda: |-
+          if (midea_device_offline(g_devices[${device_index}])) return;
           g_devices[${device_index}].fan_on = false;
           ble_queue_add(g_devices[${device_index}].cmd_fan_off());
     lambda: 'return g_devices[${device_index}].fan_on;'
@@ -55,7 +63,9 @@ number:
     icon: mdi:brightness-percent
     set_action:
       - lambda: |-
+          if (midea_device_offline(g_devices[${device_index}])) return;
           g_devices[${device_index}].brightness = (int)x;
+          if (midea_device_offline(g_devices[${device_index}])) return;
           g_devices[${device_index}].light_on = true;
           ble_queue_add(g_devices[${device_index}].cmd_brightness((int)x));
 
@@ -69,6 +79,7 @@ number:
     icon: mdi:thermometer
     set_action:
       - lambda: |-
+          if (midea_device_offline(g_devices[${device_index}])) return;
           g_devices[${device_index}].color_temp = (int)x;
           ble_queue_add(g_devices[${device_index}].cmd_color_temp((int)x));
 
@@ -81,7 +92,9 @@ number:
     icon: mdi:fan-speed-1
     set_action:
       - lambda: |-
+          if (midea_device_offline(g_devices[${device_index}])) return;
           g_devices[${device_index}].fan_speed = (int)x;
+          if (midea_device_offline(g_devices[${device_index}])) return;
           g_devices[${device_index}].fan_on = true;
           ble_queue_add(g_devices[${device_index}].cmd_fan_on());
 
@@ -98,3 +111,9 @@ sensor:
   - platform: template
     name: "${room_name}风速反馈 ${room_id}_Spd"
     id: ${room_id}_spd
+
+text_sensor:
+  - platform: template
+    name: "${room_name}设备反馈 ${room_id}_Presence"
+    id: ${room_id}_presence
+    update_interval: never
