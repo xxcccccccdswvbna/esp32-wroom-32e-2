@@ -228,7 +228,8 @@ static void tick_device_presence() {
         MideaDevice& dev = g_devices[i];
         if (dev.online && (uint32_t)(now - dev.last_seen_ms) >= 60000U) {
             dev.online = false;
-            dev.bemfa_pending = false;
+            // 离线只影响 HA 可用性；不要取消独立的巴法云缓存状态发布。
+            // pending 发布仍按原节流队列执行，内容仍是最后一次缓存状态。
             if (g_sync_callback) g_sync_callback(i, dev);
         }
     }
