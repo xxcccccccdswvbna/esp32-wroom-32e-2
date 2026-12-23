@@ -15,9 +15,6 @@ binary_sensor:
   - platform: template
     name: "${room_name}自然风状态 ${room_id}_FanNature"
     id: ${room_id}_fan_nature
-  - platform: template
-    name: "${room_name}屏显关闭状态 ${room_id}_DisplayClosed"
-    id: ${room_id}_display_closed
 
 switch:
   - platform: template
@@ -132,8 +129,3 @@ button:
     id: ${room_id}_fan_nature_toggle
     on_press:
       - lambda: 'ble_queue_add(midea_fan_nature(g_devices[${device_index}].mac_str()));'
-  - platform: template
-    name: "${room_name}屏显切换 ${room_id}_DisplayToggle"
-    id: ${room_id}_display_toggle
-    on_press:
-      - lambda: 'ble_queue_add(midea_display_toggle(g_devices[${device_index}].mac_str()));'

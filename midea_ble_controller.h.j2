@@ -82,12 +82,11 @@ inline std::string midea_fan_on(const std::string &mac, int speed) {
 inline std::string midea_fan_off(const std::string &mac) { return midea_build_cmd(mac, {0x09}, 8, 15); }
 inline std::string midea_fan_nature(const std::string &mac) { return midea_build_cmd(mac, {0x1B}, 3, 9); }
 inline std::string midea_fan_reverse(const std::string &mac) { return midea_build_cmd(mac, {0x1C}, 6, 10); }
-inline std::string midea_display_toggle(const std::string &mac) { return midea_build_cmd(mac, {0x8C}, 1, 11); }
 inline std::string midea_fan_delay(const std::string &mac, int hours) {
     uint8_t cmd = 0;
     switch (hours) {
         case 0: cmd=0x50; break; case 1: cmd=0x52; break; case 2: cmd=0x53; break;
-        case 3: cmd=0x54; break; case 4: cmd=0x56; break; case 5: cmd=0x57; break;
+        case 3: cmd=0x54; break; case 4: cmd=0x55; break; case 5: cmd=0x57; break;
         case 6: cmd=0x58; break; default: return "";
     }
     return midea_build_cmd(mac, {cmd}, 4, 8);
@@ -116,7 +115,6 @@ struct MideaDevice {
     int fan_speed = 1;
     bool fan_reverse = false;
     bool fan_nature = false;
-    bool display_closed = false;
     bool fan_extra_valid = false;
     int fan_timer_minutes = 0;
     bool fan_timer_valid = false;
@@ -176,10 +174,8 @@ static void device_publish_bemfa(MideaDevice& dev) {
     if (dev.fan_extra_valid) {
         const std::string rt = std::string(dev.fan_topic) + "_reverse/up";
         const std::string nt = std::string(dev.fan_topic) + "_nature/up";
-        const std::string dt = std::string(dev.fan_topic) + "_display/up";
         g_mqtt_pub_fn(rt.c_str(), dev.fan_reverse ? "on" : "off");
         g_mqtt_pub_fn(nt.c_str(), dev.fan_nature ? "on" : "off");
-        g_mqtt_pub_fn(dt.c_str(), dev.display_closed ? "off" : "on");
     }
     if (dev.fan_timer_valid) {
         const std::string tt = std::string(dev.fan_topic) + "_timer/up";
@@ -214,31 +210,31 @@ static int parse_ble_device(const uint8_t* raw, size_t sz, int idx) {
         bool extra_changed = false;
         uint8_t mode = raw[i+8];
         bool alt = (mode==0x10||mode==0x11||mode==0x12||mode==0x13||mode==0x20||mode==0x21||mode==0x32||mode==0x33);
-        if (alt) { l=(mode==0x11||mode==0x13||mode==0x21||mode==0x33); f=(mode==0x12||mode==0x13||mode==0x20||mode==0x21||mode==0x32||mode==0x33); b=raw_to_percent(raw[i+11]); c=raw_to_kelvin(raw[i+12]); s=f?(raw[i+15]+1):0; }
-        else {
+        if (alt) {
+            l=(mode==0x11||mode==0x13||mode==0x21||mode==0x33);
+            f=(mode!=0x10 && mode!=0x11);
+            b=raw_to_percent(raw[i+11]);
+            c=raw_to_kelvin(raw[i+12]);
+            if (rem >= 16) {
+                const bool reverse_now = (mode & 0x20) != 0;
+                const bool nature_now = raw[i+9] == 0x02;
+                const int timer_now = ((int)raw[i+13] << 8) | (int)raw[i+14];
+                extra_changed = !dev.fan_extra_valid || dev.fan_reverse != reverse_now ||
+                    dev.fan_nature != nature_now || !dev.fan_timer_valid ||
+                    dev.fan_timer_minutes != timer_now;
+                dev.fan_reverse = reverse_now;
+                dev.fan_nature = nature_now;
+                dev.fan_extra_valid = true;
+                dev.fan_timer_minutes = timer_now;
+                dev.fan_timer_valid = true;
+            }
+            s=raw[i+15]+1;
+        } else {
             if(rem>=8) l=(raw[i+7]&0x01)!=0;
             if(rem>=13) b=raw_to_percent(raw[i+12]);
             if(rem>=14) c=raw_to_kelvin(raw[i+13]);
-            if(rem>=17) {
-                const uint8_t fan_flags = raw[i+16];
-                f=(fan_flags&0x01)!=0;
-                if(rem>=18) {
-                    const bool reverse_now = (fan_flags&0x02)!=0;
-                    const bool nature_now = (fan_flags&0x04)!=0;
-                    const bool display_now = (fan_flags&0x10)!=0;
-                    const int timer_now = ((int)raw[i+14] << 8) | (int)raw[i+15];
-                    extra_changed = !dev.fan_extra_valid || dev.fan_reverse != reverse_now ||
-                        dev.fan_nature != nature_now || dev.display_closed != display_now ||
-                        !dev.fan_timer_valid || dev.fan_timer_minutes != timer_now;
-                    dev.fan_reverse = reverse_now;
-                    dev.fan_nature = nature_now;
-                    dev.display_closed = display_now;
-                    dev.fan_extra_valid = true;
-                    dev.fan_timer_minutes = timer_now;
-                    dev.fan_timer_valid = true;
-                    s=raw[i+17]+1;
-                }
-            }
+            if(rem>=17) f=(raw[i+16]&0x01)!=0;
+            if(rem>=18) s=raw[i+17]+1;
         }
         if(f&&(s<1||s>6)){int fs=0;if(rem>=16){int t=raw[i+15]+1;if(t>=1&&t<=6)fs=t;}if(fs==0&&rem>=18){int t=raw[i+17]+1;if(t>=1&&t<=6)fs=t;}s=(fs>=1&&fs<=6)?fs:1;}
         bool lc = dev.update_light(l, b, c); bool fc = dev.update_fan(f, s);
@@ -280,7 +276,6 @@ static void handle_fan_mqtt(int idx, const std::string& p) {
     else if (p == "off") ble_queue_add(dev.cmd_fan_off());
     else if (p == "reverse") ble_queue_add(midea_fan_reverse(dev.mac_str()));
     else if (p == "nature") ble_queue_add(midea_fan_nature(dev.mac_str()));
-    else if (p == "display") ble_queue_add(midea_display_toggle(dev.mac_str()));
     else if (p.rfind("speed#", 0) == 0) {
         int speed = std::stoi(p.substr(6));
         if (speed >= 1 && speed <= 6) ble_queue_add(midea_fan_on(dev.mac_str(), speed));

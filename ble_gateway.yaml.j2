@@ -44,7 +44,6 @@ esphome:
                       if (dev.fan_extra_valid) {
                           id({{ dev.id }}_fan_reverse).publish_state(dev.fan_reverse);
                           id({{ dev.id }}_fan_nature).publish_state(dev.fan_nature);
-                          id({{ dev.id }}_display_closed).publish_state(dev.display_closed);
                       }
                       if (dev.fan_timer_valid) {
                           id({{ dev.id }}_fan_timer_minutes).publish_state(dev.fan_timer_minutes);
@@ -63,7 +62,6 @@ esphome:
                       id({{ dev.id }}_spd_n).invalidate_state();
                       id({{ dev.id }}_fan_reverse).invalidate_state();
                       id({{ dev.id }}_fan_nature).invalidate_state();
-                      id({{ dev.id }}_display_closed).invalidate_state();
                       id({{ dev.id }}_fan_timer_minutes).invalidate_state();
                       id({{ dev.id }}_fan_timer_h).invalidate_state();
                   }
@@ -161,12 +159,6 @@ api:
         - lambda: |-
             if (room < 0 || room >= DEVICE_COUNT) return;
             ble_queue_add(midea_fan_nature(g_devices[room].mac_str()));
-    - service: midea_display_toggle
-      variables: { room: int }
-      then:
-        - lambda: |-
-            if (room < 0 || room >= DEVICE_COUNT) return;
-            ble_queue_add(midea_display_toggle(g_devices[room].mac_str()));
     - service: midea_fan_timer
       variables: { room: int, hours: int }
       then:
