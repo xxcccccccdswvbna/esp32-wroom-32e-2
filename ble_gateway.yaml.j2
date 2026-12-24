@@ -139,19 +139,28 @@ api:
       then:
         - lambda: |-
             if (room < 0 || room >= DEVICE_COUNT) return;
-            ble_queue_add(g_devices[room].cmd_brightness(std::max(1, std::min(100, pct))));
+            int p = (int) pct;
+            if (p < 1) p = 1;
+            if (p > 100) p = 100;
+            ble_queue_add(g_devices[room].cmd_brightness(p));
     - service: midea_color_temp
       variables: { room: int, kelvin: int }
       then:
         - lambda: |-
             if (room < 0 || room >= DEVICE_COUNT) return;
-            ble_queue_add(g_devices[room].cmd_color_temp(std::max(2700, std::min(6500, kelvin))));
+            int k = (int) kelvin;
+            if (k < 2700) k = 2700;
+            if (k > 6500) k = 6500;
+            ble_queue_add(g_devices[room].cmd_color_temp(k));
     - service: midea_fan
       variables: { room: int, is_on: bool, speed: int }
       then:
         - lambda: |-
             if (room < 0 || room >= DEVICE_COUNT) return;
-            ble_queue_add(is_on ? midea_fan_on(g_devices[room].mac_str(), std::max(1, std::min(6, speed)))
+            int s = (int) speed;
+            if (s < 1) s = 1;
+            if (s > 6) s = 6;
+            ble_queue_add(is_on ? midea_fan_on(g_devices[room].mac_str(), s)
                                 : g_devices[room].cmd_fan_off());
     - service: midea_fan_reverse
       variables: { room: int }
@@ -207,8 +216,8 @@ ble_adv_proxy:
   use_max_tx_power: true
 
 # ===================== 全局变量 =====================
+{% if variant_cfg.with_button %}
 globals:
-  {% if variant_cfg.with_button %}
   # 有按键版: 当前选中的小米灯索引 + 美的房间索引
   - id: cur_mesh_light
     type: int
