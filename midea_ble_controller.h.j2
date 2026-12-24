@@ -184,7 +184,7 @@ static void ble_queue_add(const std::string& hex) {
 // Native Home Assistant light: one 0x5B command carries BOTH brightness and
 // color temperature. When the lamp is currently OFF, power-on remains a
 // separate command; the control/END advertising frames stay in one BLE job.
-static void midea_light_set_state(int idx, bool on, int brightness, int kelvin) {
+void midea_light_set_state(int idx, bool on, int brightness, int kelvin) {
     if (idx < 0 || idx >= DEVICE_COUNT) return;
     MideaDevice& dev = g_devices[idx];
     brightness = std::max(1, std::min(100, brightness));
