@@ -25,7 +25,11 @@ class MideaLightOutput : public light::LightOutput {
  private:
   uint8_t room_index_{0};
   bool first_write_{true};
-  bool suppress_next_write_{false};
+  bool syncing_from_device_{false};
+  bool have_last_command_state_{false};
+  bool last_command_on_{false};
+  int last_command_brightness_{50};
+  int last_command_kelvin_{4600};
 };
 
 // Update a mirrored native light from a real Midea BLE state report.
