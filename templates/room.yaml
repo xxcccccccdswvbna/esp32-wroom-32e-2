@@ -1,5 +1,13 @@
 # templates/room.yaml
 # 状态仅由真实 BLE 广播回填；控制命令不提前修改状态缓存。
+light:
+  - platform: midea_light
+    name: "${room_name}灯"
+    id: ${room_id}_native_light
+    room_index: ${device_index}
+    default_transition_length: 0s
+    gamma_correct: 1.0
+
 binary_sensor:
   - platform: template
     name: "${room_name}灯光状态"
