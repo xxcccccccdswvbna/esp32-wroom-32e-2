@@ -68,7 +68,10 @@ inline uint8_t midea_pct_to_val(int pct) { return std::round(pct * 255.0 / 100.0
 
 inline std::string midea_light_on(const std::string &mac, int pct, int kelvin) { (void)pct; (void)kelvin; return midea_build_cmd(mac, {0x06}, 2, 4); }
 inline std::string midea_light_off(const std::string &mac) { return midea_build_cmd(mac, {0x06}, 2, 4); }
+// Legacy combined brightness + color-temperature command (kept for existing Bemfa path).
 inline std::string midea_light_brightness(const std::string &mac, int pct, int current_ct) { return midea_build_cmd(mac, {0x5B, midea_pct_to_val(pct), midea_kelvin_to_val(current_ct)}, 2, 4); }
+// Native HA light follows HomLux sliders: brightness 0x51 and color temperature 0x55 are independent.
+inline std::string midea_light_brightness_only(const std::string &mac, int pct) { return midea_build_cmd(mac, {0x51, midea_pct_to_val(pct)}, 2, 4); }
 inline std::string midea_light_color_temp(const std::string &mac, int kelvin) { return midea_build_cmd(mac, {0x55, midea_kelvin_to_val(kelvin)}, 7, 12); }
 
 inline std::string midea_fan_on(const std::string &mac, int speed) {
@@ -204,13 +207,12 @@ void midea_light_set_state(int idx, bool on, int brightness, int kelvin) {
     if (needs_power_on)
         ble_queue_add(dev.cmd_light_on());
 
-    // Match HomLux fan-light controls: color temperature is a standalone
-    // 0x55 command with a 0..255 parameter, not only a 0x5B combo update.
-    // Keep 0x5B for brightness changes; when both values change it carries
-    // both values in one BLE transaction.
+    // Match the HomLux fan-light sliders exactly: send independent commands.
+    // A brightness difference must never divert a color-temperature change
+    // into 0x5B; 0x55 is the dedicated color-temperature command.
     if (brightness_changed)
-        ble_queue_add(midea_light_brightness(dev.mac_str(), brightness, kelvin));
-    else if (color_temp_changed)
+        ble_queue_add(midea_light_brightness_only(dev.mac_str(), brightness));
+    if (color_temp_changed)
         ble_queue_add(midea_light_color_temp(dev.mac_str(), kelvin));
 }
 
