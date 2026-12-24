@@ -5,8 +5,10 @@ from esphome.components import light
 midea_light_ns = cg.esphome_ns.namespace("midea_light")
 MideaLightOutput = midea_light_ns.class_("MideaLightOutput", light.LightOutput)
 
+# This output supports both brightness and color temperature. Keep the
+# ESPHome schema aligned with MideaLightOutput.get_traits().
 CONFIG_SCHEMA = light.light_schema(
-    MideaLightOutput, type_=light.LightType.BRIGHTNESS_ONLY
+    MideaLightOutput, type_=light.LightType.COLOR_TEMPERATURE
 ).extend({
     cv.Required("room_index"): cv.int_range(min=0, max=3),
 })
