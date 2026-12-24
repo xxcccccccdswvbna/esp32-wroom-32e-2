@@ -12,5 +12,6 @@ CONFIG_SCHEMA = light.light_schema(
 })
 
 async def to_code(config):
+    cg.add_global(cg.RawExpression('#include "midea_light_output.h"'))
     var = await light.new_light(config)
     cg.add(var.set_room_index(config["room_index"]))
