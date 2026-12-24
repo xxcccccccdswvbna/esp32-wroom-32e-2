@@ -201,14 +201,18 @@ void midea_light_set_state(int idx, bool on, int brightness, int kelvin, bool br
     }
 
     const bool needs_power_on = !have_live_state || !dev.light_on;
-    // HA output compares against its last requested target, not the coarse
-    // BLE report. HomLux 0x5B applies brightness and color temperature together;
-    // send one atomic combined command whenever either target changes.
     if (needs_power_on)
         ble_queue_add(dev.cmd_light_on());
 
-    if (brightness_changed || color_temp_changed)
-        ble_queue_add(midea_light_brightness(dev.mac_str(), brightness, kelvin));
+    // Keep the proven legacy command split: 0x5B carries brightness while
+    // preserving the last device-reported color temperature; 0x55 changes
+    // color temperature. A color-temperature-only HA action must not be
+    // encoded as 0x5B, which is the brightness control path.
+    if (brightness_changed)
+        ble_queue_add(midea_light_brightness(dev.mac_str(), brightness, dev.color_temp));
+
+    if (color_temp_changed)
+        ble_queue_add(midea_light_color_temp(dev.mac_str(), kelvin));
 }
 
 static void device_publish_bemfa(MideaDevice& dev) {
