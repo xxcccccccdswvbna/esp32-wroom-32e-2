@@ -205,12 +205,24 @@ api:
         hex_data: string
       then:
         - lambda: 'id(tx).send_mesh_hex(hex_data);'
+    # ---- BLE 发射参数调节 (0=N12 .. 7=P9 最大, 两路默认均为 7) ----
+    - service: ble_tx_power
+      variables: { mesh_level: int, midea_level: int }
+      then:
+        - lambda: |-
+            id(tx).set_mesh_tx_power(mesh_level);
+            id(tx).set_midea_tx_power(midea_level);
+            ESP_LOGI("homlux_ble_tx", "tx power: mesh=%d midea=%d",
+                     id(tx).mesh_tx_power(), id(tx).midea_tx_power());
+    - service: ble_tx_mesh_duration
+      variables: { duration_ms: int }
+      then:
+        - lambda: 'id(tx).set_mesh_duration_ms((uint32_t) duration_ms);'
 
 external_components:
   - source:
       type: local
       path: components
-  - source: github://NicoIIT/esphome-ble_adv_proxy
 
 ble_tx:
   id: tx
@@ -220,8 +232,6 @@ esp32_ble:
 bluetooth_proxy:
   active: true
   cache_services: true
-ble_adv_proxy:
-  use_max_tx_power: true
 
 # ===================== 全局变量 =====================
 {% if variant_cfg.with_button %}
@@ -295,8 +305,9 @@ mqtt:
 # ===================== BLE 扫描 =====================
 esp32_ble_tracker:
   scan_parameters:
-    interval: 160ms
-    window: 60ms
+    # 62.5% 占空比: 提升小米 Mesh / 美的广播接收率; active:false 避免 SCAN_REQ 抢占发射
+    interval: 120ms
+    window: 75ms
     active: false
   on_ble_advertise:
     - then:

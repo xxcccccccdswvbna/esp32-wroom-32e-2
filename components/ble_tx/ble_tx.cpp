@@ -1,6 +1,5 @@
 #include "ble_tx.h"
 #include "esphome/core/log.h"
-#include "esp_gap_ble_api.h"
 #include <cctype>
 #include <utility>
 
@@ -9,8 +8,36 @@ static const char *TAG = "homlux_ble_tx";
 
 void BLETx::setup() {
   data_.reserve(31);
-  ESP_LOGI(TAG, "sender ready; dual-source fair scheduler active; GAP callback preserved");
+  ESP_LOGI(TAG, "sender ready; GAP event-driven scheduler active; power mesh=%d midea=%d mesh_dur=%ums",
+           mesh_power_level_, midea_power_level_, (unsigned) mesh_duration_ms_);
 }
+
+void BLETx::set_mesh_tx_power(int level) {
+  if (level < kMinPowerLevel) level = kMinPowerLevel;
+  if (level > kMaxPowerLevel) level = kMaxPowerLevel;
+  mesh_power_level_ = level;
+}
+void BLETx::set_midea_tx_power(int level) {
+  if (level < kMinPowerLevel) level = kMinPowerLevel;
+  if (level > kMaxPowerLevel) level = kMaxPowerLevel;
+  midea_power_level_ = level;
+}
+void BLETx::set_mesh_duration_ms(uint32_t ms) {
+  if (ms < 100) ms = 100;
+  if (ms > 500) ms = 500;
+  mesh_duration_ms_ = ms;
+}
+uint32_t BLETx::current_duration_ms_() const {
+  if (current_source_ == Source::MESH) return mesh_duration_ms_;
+  return phase_ == 0 ? 500U : 300U;  // Midea timing unchanged
+}
+void BLETx::apply_tx_power_() {
+#ifdef ESP_PWR_LVL_P9
+  const int level = current_source_ == Source::MIDEA ? midea_power_level_ : mesh_power_level_;
+  esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_ADV, static_cast<esp_power_level_t>(level));
+#endif
+}
+
 void BLETx::send_mesh_hex(const std::string &hex) { enqueue_(hex, Source::MESH); }
 void BLETx::send_midea_hex(const std::string &hex) { enqueue_(hex, Source::MIDEA); }
 
@@ -41,36 +68,74 @@ void BLETx::enqueue_(const std::string &hex, Source source) {
   pump_();
 }
 
+void BLETx::gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param) {
+  if (param == nullptr) return;
+  switch (event) {
+    case ESP_GAP_BLE_ADV_DATA_RAW_SET_COMPLETE_EVT:
+      if (state_ == State::CONFIGURING) {
+        if (param->adv_data_raw_cmpl.status == ESP_BT_STATUS_SUCCESS) start_();
+        else fail_("adv raw data set failed");
+      }
+      break;
+    case ESP_GAP_BLE_ADV_START_COMPLETE_EVT:
+      if (state_ == State::STARTING) {
+        if (param->adv_start_cmpl.status == ESP_BT_STATUS_SUCCESS) {
+          state_ = State::ADVERTISING;
+          deadline_ = millis() + current_duration_ms_();
+          ESP_LOGD(TAG, "%s phase %u broadcast %u ms, packet=%u bytes, power=%d",
+                   current_source_ == Source::MIDEA ? "Midea" : "Mesh",
+                   phase_, (unsigned) current_duration_ms_(), (unsigned) data_.size(),
+                   current_source_ == Source::MIDEA ? midea_power_level_ : mesh_power_level_);
+        } else {
+          fail_("adv start failed");
+        }
+      }
+      break;
+    case ESP_GAP_BLE_ADV_STOP_COMPLETE_EVT:
+      if (state_ == State::STOPPING) {
+        if (param->adv_stop_cmpl.status == ESP_BT_STATUS_SUCCESS) next_phase_();
+        else fail_("adv stop failed");
+      }
+      break;
+    default:
+      break;
+  }
+}
+
 void BLETx::loop() {
   const uint32_t now = millis();
-  if ((state_ == State::CONFIGURING || state_ == State::STOPPING ||
-       state_ == State::ADVERTISING || state_ == State::GAP) &&
-      (int32_t)(now - deadline_) >= 0) {
-    if (state_ == State::CONFIGURING) start_();
-    else if (state_ == State::ADVERTISING) stop_();
-    else if (state_ == State::STOPPING) next_phase_();
-    else if (state_ == State::GAP) {
-      if (retries_ > 0) {
-        state_ = State::IDLE;
-        configure_();
-      } else if (end_pending_) {
-        state_ = State::IDLE;
-        configure_();
-      } else {
-        if (current_valid_) {
-          const uint32_t duration = now - job_started_ms_;
-          last_job_duration_ms_ = duration;
-          if (duration > max_job_duration_ms_) max_job_duration_ms_ = duration;
-          if (current_source_ == Source::MIDEA) ++midea_sent_; else ++mesh_sent_;
-        }
-        current_valid_ = false;
-        current_ = {};
-        state_ = State::IDLE;
-        pump_();
-      }
-    }
-  } else if (state_ == State::IDLE) {
+  if (state_ == State::IDLE) {
     pump_();
+    return;
+  }
+  if (state_ == State::ADVERTISING) {
+    if ((int32_t)(now - deadline_) >= 0) stop_();
+    return;
+  }
+  if (state_ == State::CONFIGURING || state_ == State::STARTING || state_ == State::STOPPING) {
+    // Watchdog only: GAP completion normally advances immediately via gap_event_handler().
+    if ((int32_t)(now - deadline_) >= 0) fail_("gap event timeout");
+    return;
+  }
+  if (state_ == State::GAP && (int32_t)(now - deadline_) >= 0) {
+    if (retries_ > 0) {
+      state_ = State::IDLE;
+      configure_();
+    } else if (end_pending_) {
+      state_ = State::IDLE;
+      configure_();
+    } else {
+      if (current_valid_) {
+        const uint32_t duration = now - job_started_ms_;
+        last_job_duration_ms_ = duration;
+        if (duration > max_job_duration_ms_) max_job_duration_ms_ = duration;
+        if (current_source_ == Source::MIDEA) ++midea_sent_; else ++mesh_sent_;
+      }
+      current_valid_ = false;
+      current_ = {};
+      state_ = State::IDLE;
+      pump_();
+    }
   }
 }
 
@@ -117,14 +182,14 @@ void BLETx::configure_() {
     fail_("raw packet length invalid (must be 5..31)");
     return;
   }
+  apply_tx_power_();
   const esp_err_t err = esp_ble_gap_config_adv_data_raw(data_.data(), data_.size());
   if (err != ESP_OK) {
     fail_("config raw advertising data rejected");
     return;
   }
-  // Keep ESPHome's GAP callback untouched; wait for asynchronous raw-data configuration.
   state_ = State::CONFIGURING;
-  deadline_ = millis() + 80;
+  deadline_ = millis() + kGapEventTimeoutMs;
 }
 
 void BLETx::start_() {
@@ -140,12 +205,8 @@ void BLETx::start_() {
     fail_("start advertising rejected");
     return;
   }
-  state_ = State::ADVERTISING;
-  deadline_ = millis() + (phase_ == 0 ? 500U : 300U);
-  retries_ = 0;
-  ESP_LOGD(TAG, "%s phase %u broadcast %u ms, packet=%u bytes",
-           current_source_ == Source::MIDEA ? "Midea" : "Mesh",
-           phase_, phase_ == 0 ? 500 : 300, (unsigned) data_.size());
+  state_ = State::STARTING;
+  deadline_ = millis() + kGapEventTimeoutMs;
 }
 
 void BLETx::stop_() {
@@ -155,7 +216,7 @@ void BLETx::stop_() {
     return;
   }
   state_ = State::STOPPING;
-  deadline_ = millis() + 80;
+  deadline_ = millis() + kGapEventTimeoutMs;
 }
 
 void BLETx::next_phase_() {
@@ -181,6 +242,7 @@ void BLETx::fail_(const char *why) {
     deadline_ = millis() + (250U * retries_);
     return;
   }
+  ++gap_timeout_count_;
   if (current_source_ == Source::MIDEA) ++midea_dropped_; else ++mesh_dropped_;
   retries_ = 0;
   current_valid_ = false;
