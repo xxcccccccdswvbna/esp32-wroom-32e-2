@@ -34,6 +34,24 @@ void midea_light_sync_state(light::LightState *state, bool on, float brightness,
   output->sync_from_device(state, on, brightness, kelvin);
 }
 
+void MideaLightOutput::sync_color_temp_from_device(light::LightState *state, float kelvin) {
+  if (state == nullptr) return;
+  this->last_command_kelvin_ = static_cast<int>(std::lround(kelvin));
+  this->have_last_command_state_ = true;
+  this->syncing_from_device_ = true;
+  auto call = state->make_call();
+  call.set_color_temperature(1000000.0f / std::max(1.0f, kelvin));
+  call.set_transition_length(0);
+  call.perform();
+  this->syncing_from_device_ = false;
+}
+
+void midea_light_sync_color_temp(light::LightState *state, float kelvin) {
+  if (state == nullptr || state->get_output() == nullptr) return;
+  auto *output = static_cast<MideaLightOutput *>(state->get_output());
+  output->sync_color_temp_from_device(state, kelvin);
+}
+
 void MideaLightOutput::write_state(light::LightState *state) {
   if (this->syncing_from_device_) return;
   // ESPHome performs an initial write during setup. It must not be interpreted
