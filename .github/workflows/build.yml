@@ -2,7 +2,7 @@ name: Build and Release
 
 on:
   push:
-    branches: [workbuuy]
+    branches: [workbuuy, feature/midea-native-light-ha]
   workflow_dispatch:
 
 permissions:
@@ -138,6 +138,7 @@ jobs:
 
   # 阶段 2：所有板子成功后，统一创建一个 Release
   release:
+    if: github.ref == 'refs/heads/workbuuy'
     needs: [prepare, build]
     runs-on: ubuntu-latest
     steps:
