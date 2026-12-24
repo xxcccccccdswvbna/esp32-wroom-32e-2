@@ -2,23 +2,23 @@
 # 状态仅由真实 BLE 广播回填；控制命令不提前修改状态缓存。
 binary_sensor:
   - platform: template
-    name: "${room_name}灯光状态 ${room_id}_LightOn"
+    name: "${room_name}灯光状态"
     id: ${room_id}_light_on
     device_class: light
   - platform: template
-    name: "${room_name}风扇状态 ${room_id}_FanOn"
+    name: "${room_name}风扇状态"
     id: ${room_id}_fan_on
     device_class: running
   - platform: template
-    name: "${room_name}风扇反转状态 ${room_id}_FanReverse"
+    name: "${room_name}风扇反转状态"
     id: ${room_id}_fan_reverse
   - platform: template
-    name: "${room_name}自然风状态 ${room_id}_FanNature"
+    name: "${room_name}自然风状态"
     id: ${room_id}_fan_nature
 
 switch:
   - platform: template
-    name: "${room_name}灯光开关 ${room_id}_LightSw"
+    name: "${room_name}灯光开关"
     id: ${room_id}_light_sw
     icon: mdi:ceiling-light
     optimistic: false
@@ -29,7 +29,7 @@ switch:
       - lambda: 'ble_queue_add(g_devices[${device_index}].cmd_light_off());'
 
   - platform: template
-    name: "${room_name}风扇开关 ${room_id}_FanSw"
+    name: "${room_name}风扇开关"
     id: ${room_id}_fan_sw
     icon: mdi:fan
     optimistic: false
@@ -41,7 +41,7 @@ switch:
 
 number:
   - platform: template
-    name: "${room_name}亮度设置 ${room_id}_Brightness"
+    name: "${room_name}亮度设置"
     id: ${room_id}_brt_n
     min_value: 1
     max_value: 100
@@ -55,7 +55,7 @@ number:
     update_interval: never
 
   - platform: template
-    name: "${room_name}色温设置 ${room_id}_ColorTemp"
+    name: "${room_name}色温设置"
     id: ${room_id}_ct_n
     min_value: 2700
     max_value: 6500
@@ -69,7 +69,7 @@ number:
     update_interval: never
 
   - platform: template
-    name: "${room_name}风速设置 ${room_id}_FanSpeed"
+    name: "${room_name}风速设置"
     id: ${room_id}_spd_n
     min_value: 1
     max_value: 6
@@ -82,7 +82,7 @@ number:
     update_interval: never
 
   - platform: template
-    name: "${room_name}风扇定时 ${room_id}_FanTimer"
+    name: "${room_name}风扇定时"
     id: ${room_id}_fan_timer_h
     min_value: 0
     max_value: 6
@@ -97,22 +97,22 @@ number:
 
 sensor:
   - platform: template
-    name: "${room_name}亮度反馈 ${room_id}_Brt"
+    name: "${room_name}亮度反馈"
     id: ${room_id}_brt
     unit_of_measurement: "%"
     accuracy_decimals: 0
     update_interval: never
   - platform: template
-    name: "${room_name}色温反馈 ${room_id}_CT"
+    name: "${room_name}色温反馈"
     id: ${room_id}_ct
     unit_of_measurement: "K"
     update_interval: never
   - platform: template
-    name: "${room_name}风速反馈 ${room_id}_Spd"
+    name: "${room_name}风速反馈"
     id: ${room_id}_spd
     update_interval: never
   - platform: template
-    name: "${room_name}风扇定时剩余分钟 ${room_id}_TimerMinutes"
+    name: "${room_name}风扇定时剩余分钟"
     id: ${room_id}_fan_timer_minutes
     unit_of_measurement: "min"
     accuracy_decimals: 0
@@ -120,12 +120,12 @@ sensor:
 
 button:
   - platform: template
-    name: "${room_name}风扇正反转切换 ${room_id}_FanDirectionToggle"
+    name: "${room_name}风扇正反转切换"
     id: ${room_id}_fan_reverse_toggle
     on_press:
       - lambda: 'ble_queue_add(midea_fan_reverse(g_devices[${device_index}].mac_str()));'
   - platform: template
-    name: "${room_name}自然风切换 ${room_id}_FanNatureToggle"
+    name: "${room_name}自然风切换"
     id: ${room_id}_fan_nature_toggle
     on_press:
       - lambda: 'ble_queue_add(midea_fan_nature(g_devices[${device_index}].mac_str()));'
