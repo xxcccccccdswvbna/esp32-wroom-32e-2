@@ -5,6 +5,8 @@ ESPHome 双栈 BLE 网关：美的 HomLux 风扇灯本地控制 + 小米 SIG Mes
 
 ## 项目文档
 
+- [三分支构建与 Release 发布流程](RELEASE_WORKFLOW_GUIDE.md) — main / workbuuy / esp-idf 独立构建、Tag 与 Release 规则
+
 - [固件使用与构建指南（首选）](FIRMWARE_GUIDE.md) — 架构、功能清单、HA 设置、构建与 OTA 发布流程
 - [固件优化记录与验证状态](OPTIMIZATION_LOG.md)
 - [早期升级说明（历史参考）](README_UPGRADE.md)
