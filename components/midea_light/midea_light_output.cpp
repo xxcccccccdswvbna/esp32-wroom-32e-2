@@ -70,8 +70,8 @@ void MideaLightOutput::write_state(light::LightState *state) {
   this->last_command_kelvin_ = kelvin;
   this->have_last_command_state_ = true;
 
-  // Native HA sends 0x51 only for brightness changes and 0x55 only for
-  // color-temperature changes; the legacy Bemfa 0x5B path is untouched.
+  // Native HA uses the HomLux combined 0x5B command so brightness and color
+  // temperature are applied atomically in one BLE control transaction.
   ::midea_light_set_state(this->room_index_, is_on, brightness_pct, kelvin,
                           brightness_changed, color_temp_changed);
 }
