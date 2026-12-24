@@ -1,8 +1,8 @@
 #include "midea_light_output.h"
-#include "midea_ble_controller.h"
-
 #include <algorithm>
 #include <cmath>
+
+void midea_light_set_state(int idx, bool on, int brightness, int kelvin);
 
 namespace esphome {
 namespace midea_light {
@@ -31,7 +31,7 @@ void MideaLightOutput::write_state(light::LightState *state) {
 
   // 0x5B carries brightness and color temperature together. The controller
   // sends one combined parameter command (plus its paired END frame).
-  midea_light_set_state(this->room_index_, is_on, brightness_pct, kelvin);
+  ::midea_light_set_state(this->room_index_, is_on, brightness_pct, kelvin);
 }
 
 }  // namespace midea_light
