@@ -86,6 +86,20 @@ inline std::string midea_light_brightness_only(const std::string &mac, int pct) 
 inline std::string midea_light_color_temp(const std::string &mac, int kelvin) {
     return midea_build_cmd(mac, {0x55, midea_kelvin_to_val(kelvin)}, 7, 12);
 }
+// HomLux light scene command codes (from idpo/homlux_mini CMD table).
+// The 0x5B scene pair (明亮/柔和) carries the current valid CCT in its 3rd byte
+// so it never sends 0xFF (lamp placeholder) or a stale color temperature.
+inline std::string midea_light_scene(const std::string &mac, const std::string &scene, int current_ct) {
+    const uint8_t ct = midea_kelvin_to_val(current_ct);
+    if (scene == "日常") return midea_build_cmd(mac, {0x19}, 2, 4);
+    if (scene == "休闲") return midea_build_cmd(mac, {0x1A}, 2, 4);
+    if (scene == "助眠") return midea_build_cmd(mac, {0x1B}, 2, 4);
+    if (scene == "小夜灯") return midea_build_cmd(mac, {0x1C}, 2, 4);
+    if (scene == "延时关") return midea_build_cmd(mac, {0x1D}, 2, 4);
+    if (scene == "明亮") return midea_build_cmd(mac, {0x5B, 0xFF, ct}, 2, 4);
+    if (scene == "柔和") return midea_build_cmd(mac, {0x5B, 0x7F, ct}, 2, 4);
+    return "";
+}
 
 inline std::string midea_fan_on(const std::string &mac, int speed) {
     uint8_t cmd; int cf, ef;
@@ -152,6 +166,8 @@ struct MideaDevice {
     bool fan_extra_valid = false;
     int fan_timer_minutes = 0;
     bool fan_timer_valid = false;
+    // Last light scene reported by the lamp ("自定义" when none is active).
+    std::string scene = "自定义";
     bool online = false;
     bool ever_seen = false;
     uint32_t last_seen_ms = 0;
@@ -300,6 +316,14 @@ void midea_fan_set_state(int idx, bool on, int speed,
         ble_queue_add(midea_fan_reverse(dev.mac_str()));
     if (nature_changed && dev.fan_extra_valid && (dev.fan_nature != nature))
         ble_queue_add(midea_fan_nature(dev.mac_str()));
+}
+
+// Native HA light-scene select dispatcher.
+static void midea_light_scene_send(int idx, const std::string &scene) {
+    if (idx < 0 || idx >= DEVICE_COUNT || scene == "自定义") return;
+    MideaDevice &dev = g_devices[idx];
+    std::string cmd = midea_light_scene(dev.mac_str(), scene, dev.effective_color_temp());
+    if (!cmd.empty()) ble_queue_add(cmd);
 }
 
 static void device_publish_bemfa(MideaDevice& dev) {

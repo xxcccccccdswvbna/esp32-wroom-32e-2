@@ -14,8 +14,11 @@ class MideaFan : public Component, public fan::Fan {
   void set_room_index(int idx) { this->room_index_ = idx; }
 
   void setup() override {
-    // oscillation = natural wind, speed = 6 levels, direction = forward/reverse
+    // oscillation = natural wind, speed = 6 levels, direction = forward/reverse.
+    // Preset modes expose "手动"/"自然风" directly on the HA fan card.
+    this->set_supported_preset_modes({"手动", "自然风"});
     this->traits_ = fan::FanTraits(true, true, true, 6);
+    this->wire_preset_modes_(this->traits_);
   }
 
   fan::FanTraits get_traits() override { return this->traits_; }

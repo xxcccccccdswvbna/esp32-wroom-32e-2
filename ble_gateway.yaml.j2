@@ -35,6 +35,7 @@ esphome:
                       id({{ dev.id }}_fan_on).publish_state(dev.fan_on);
                       id({{ dev.id }}_brt).publish_state(dev.brightness);
                       id({{ dev.id }}_ct).publish_state(dev.color_temp);
+                      id({{ dev.id }}_scene).publish_state(dev.scene);
                       if (dev.native_sync_ct_only) {
                           esphome::midea_light::midea_light_sync_color_temp(
                               id({{ dev.id }}_native_light),
@@ -57,21 +58,12 @@ esphome:
                               dev.fan_nature,
                               dev.fan_extra_valid);
                       }
-                      if (dev.fan_extra_valid) {
-                          id({{ dev.id }}_fan_reverse).publish_state(dev.fan_reverse);
-                          id({{ dev.id }}_fan_nature).publish_state(dev.fan_nature);
-                      }
-                      if (dev.fan_timer_valid) {
-                          id({{ dev.id }}_fan_timer_minutes).publish_state(dev.fan_timer_minutes);
-                      }
                   } else if (dev.ever_seen) {
-                      // Only binary_sensor entities derive from StatefulEntityBase
-                      // and support invalidate_state() in ESPHome. Clear reported
-                      // on/off states so HA shows UNKNOWN after the device is offline.
+                      // 60s without a BLE report: the lamp may have lost power.
+                      // Invalidate the status binary_sensors so HA shows UNKNOWN
+                      // rather than a stale pre-power-cut state.
                       id({{ dev.id }}_light_on).invalidate_state();
                       id({{ dev.id }}_fan_on).invalidate_state();
-                      id({{ dev.id }}_fan_reverse).invalidate_state();
-                      id({{ dev.id }}_fan_nature).invalidate_state();
                   }
               } {% if not loop.last %}else {% endif %}
               {% endfor %}
@@ -155,6 +147,19 @@ api:
             if (k < 2700) k = 2700;
             if (k > 6500) k = 6500;
             ble_queue_add(g_devices[room].cmd_color_temp(k));
+    - service: midea_scene
+      variables: { room: int, scene: string }
+      then:
+        - lambda: 'midea_light_scene_send(room, scene);'
+    - service: midea_raw_cmd
+      variables: { room: int, cmd: int, arg1: int, arg2: int, ctrl_f: int, end_f: int }
+      then:
+        - lambda: |-
+            if (room < 0 || room >= DEVICE_COUNT) return;
+            std::vector<uint8_t> values = {(uint8_t) cmd};
+            if (arg1 >= 0) values.push_back((uint8_t) arg1);
+            if (arg2 >= 0) values.push_back((uint8_t) arg2);
+            ble_queue_add(midea_build_cmd(g_devices[room].mac_str(), values, ctrl_f, end_f));
     - service: midea_fan
       variables: { room: int, is_on: bool, speed: int }
       then:
@@ -602,47 +607,6 @@ sensor:
     unit_of_measurement: "%"
     accuracy_decimals: 0
 
-  - platform: template
-    name: "Midea Sent"
-    lambda: 'return id(tx).midea_sent();'
-    update_interval: 5s
-    accuracy_decimals: 0
-    state_class: total_increasing
-    entity_category: diagnostic
-  - platform: template
-    name: "Mesh Dropped"
-    lambda: 'return id(tx).mesh_dropped();'
-    update_interval: 5s
-    accuracy_decimals: 0
-    state_class: total_increasing
-    entity_category: diagnostic
-  - platform: template
-    name: "Midea Dropped"
-    lambda: 'return id(tx).midea_dropped();'
-    update_interval: 5s
-    accuracy_decimals: 0
-    state_class: total_increasing
-    entity_category: diagnostic
-  - platform: template
-    name: "BLE Queue High Watermark"
-    lambda: 'return id(tx).queue_high_watermark();'
-    update_interval: 5s
-    accuracy_decimals: 0
-    entity_category: diagnostic
-  - platform: template
-    name: "BLE Max Queue Wait"
-    lambda: 'return id(tx).max_queue_wait_ms();'
-    update_interval: 5s
-    unit_of_measurement: "ms"
-    accuracy_decimals: 0
-    entity_category: diagnostic
-  - platform: template
-    name: "BLE Max Job Duration"
-    lambda: 'return id(tx).max_job_duration_ms();'
-    update_interval: 5s
-    unit_of_measurement: "ms"
-    accuracy_decimals: 0
-    entity_category: diagnostic
 
 text_sensor:
   - platform: template

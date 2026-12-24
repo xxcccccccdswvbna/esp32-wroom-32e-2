@@ -14,6 +14,24 @@ fan:
     id: ${room_id}_native_fan
     room_index: ${device_index}
 
+select:
+  - platform: template
+    name: "${room_name}灯场景"
+    id: ${room_id}_scene
+    options:
+      - "自定义"
+      - "日常"
+      - "休闲"
+      - "明亮"
+      - "柔和"
+      - "助眠"
+      - "小夜灯"
+      - "延时关"
+    optimistic: false
+    restore_mode: DISABLED
+    set_action:
+      - lambda: 'midea_light_scene_send(${device_index}, x);'
+
 binary_sensor:
   - platform: template
     name: "${room_name}灯光状态"
@@ -23,12 +41,6 @@ binary_sensor:
     name: "${room_name}风扇状态"
     id: ${room_id}_fan_on
     device_class: running
-  - platform: template
-    name: "${room_name}风扇反转状态"
-    id: ${room_id}_fan_reverse
-  - platform: template
-    name: "${room_name}自然风状态"
-    id: ${room_id}_fan_nature
 
 sensor:
   - platform: template
@@ -45,10 +57,4 @@ sensor:
   - platform: template
     name: "${room_name}风速反馈"
     id: ${room_id}_spd
-    update_interval: never
-  - platform: template
-    name: "${room_name}风扇定时剩余分钟"
-    id: ${room_id}_fan_timer_minutes
-    unit_of_measurement: "min"
-    accuracy_decimals: 0
     update_interval: never
