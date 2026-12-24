@@ -275,6 +275,27 @@ void midea_light_set_state(int idx, bool on, int brightness, int kelvin,
     }
 }
 
+// Native HA fan command dispatcher. Same one-way state rule as the light:
+// never mutate dev.fan_* here; BLE broadcasts are the only state source.
+// Direction and natural-wind commands are toggles, so only emit them when the
+// last valid broadcast disagrees with the requested target.
+void midea_fan_set_state(int idx, bool on, int speed,
+                         bool direction_changed, bool reverse,
+                         bool nature_changed, bool nature) {
+    if (idx < 0 || idx >= DEVICE_COUNT) return;
+    MideaDevice& dev = g_devices[idx];
+    int spd = std::max(1, std::min(6, speed));
+    if (on) {
+        ble_queue_add(midea_fan_on(dev.mac_str(), spd));
+    } else {
+        ble_queue_add(midea_fan_off(dev.mac_str()));
+    }
+    if (direction_changed && dev.fan_extra_valid && (dev.fan_reverse != reverse))
+        ble_queue_add(midea_fan_reverse(dev.mac_str()));
+    if (nature_changed && dev.fan_extra_valid && (dev.fan_nature != nature))
+        ble_queue_add(midea_fan_nature(dev.mac_str()));
+}
+
 static void device_publish_bemfa(MideaDevice& dev) {
     if (!g_mqtt_pub_fn) return;
     const uint32_t now = millis();

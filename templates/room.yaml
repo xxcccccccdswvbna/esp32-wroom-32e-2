@@ -8,6 +8,12 @@ light:
     default_transition_length: 0s
     gamma_correct: 1.0
 
+fan:
+  - platform: midea_fan
+    name: "${room_name}风扇"
+    id: ${room_id}_native_fan
+    room_index: ${device_index}
+
 binary_sensor:
   - platform: template
     name: "${room_name}灯光状态"
@@ -35,17 +41,6 @@ switch:
       - lambda: 'ble_queue_add(g_devices[${device_index}].cmd_light_on());'
     turn_off_action:
       - lambda: 'ble_queue_add(g_devices[${device_index}].cmd_light_off());'
-
-  - platform: template
-    name: "${room_name}风扇开关"
-    id: ${room_id}_fan_sw
-    icon: mdi:fan
-    optimistic: false
-    restore_mode: DISABLED
-    turn_on_action:
-      - lambda: 'ble_queue_add(g_devices[${device_index}].cmd_fan_on());'
-    turn_off_action:
-      - lambda: 'ble_queue_add(g_devices[${device_index}].cmd_fan_off());'
 
 number:
   - platform: template
@@ -76,33 +71,6 @@ number:
       return {};
     update_interval: never
 
-  - platform: template
-    name: "${room_name}风速设置"
-    id: ${room_id}_spd_n
-    min_value: 1
-    max_value: 6
-    step: 1
-    icon: mdi:fan-speed-1
-    set_action:
-      - lambda: 'ble_queue_add(midea_fan_on(g_devices[${device_index}].mac_str(), (int)x));'
-    lambda: |-
-      return {};
-    update_interval: never
-
-  - platform: template
-    name: "${room_name}风扇定时"
-    id: ${room_id}_fan_timer_h
-    min_value: 0
-    max_value: 6
-    step: 1
-    unit_of_measurement: "h"
-    icon: mdi:timer-outline
-    set_action:
-      - lambda: 'ble_queue_add(midea_fan_delay(g_devices[${device_index}].mac_str(), (int)x));'
-    lambda: |-
-      return {};
-    update_interval: never
-
 sensor:
   - platform: template
     name: "${room_name}亮度反馈"
@@ -125,15 +93,3 @@ sensor:
     unit_of_measurement: "min"
     accuracy_decimals: 0
     update_interval: never
-
-button:
-  - platform: template
-    name: "${room_name}风扇正反转切换"
-    id: ${room_id}_fan_reverse_toggle
-    on_press:
-      - lambda: 'ble_queue_add(midea_fan_reverse(g_devices[${device_index}].mac_str()));'
-  - platform: template
-    name: "${room_name}自然风切换"
-    id: ${room_id}_fan_nature_toggle
-    on_press:
-      - lambda: 'ble_queue_add(midea_fan_nature(g_devices[${device_index}].mac_str()));'

@@ -34,7 +34,6 @@ esphome:
                       id({{ dev.id }}_light_on).publish_state(dev.light_on);
                       id({{ dev.id }}_fan_on).publish_state(dev.fan_on);
                       id({{ dev.id }}_light_sw).publish_state(dev.light_on);
-                      id({{ dev.id }}_fan_sw).publish_state(dev.fan_on);
                       id({{ dev.id }}_brt).publish_state(dev.brightness);
                       id({{ dev.id }}_ct).publish_state(dev.color_temp);
                       if (dev.native_sync_ct_only) {
@@ -52,14 +51,21 @@ esphome:
                       id({{ dev.id }}_spd).publish_state(dev.fan_speed);
                       id({{ dev.id }}_brt_n).publish_state(dev.brightness);
                       id({{ dev.id }}_ct_n).publish_state(dev.color_temp);
-                      id({{ dev.id }}_spd_n).publish_state(dev.fan_speed);
+                      if (!dev.native_sync_ct_only) {
+                          esphome::midea_fan::midea_fan_sync_state(
+                              id({{ dev.id }}_native_fan),
+                              dev.fan_on,
+                              dev.fan_speed,
+                              dev.fan_reverse,
+                              dev.fan_nature,
+                              dev.fan_extra_valid);
+                      }
                       if (dev.fan_extra_valid) {
                           id({{ dev.id }}_fan_reverse).publish_state(dev.fan_reverse);
                           id({{ dev.id }}_fan_nature).publish_state(dev.fan_nature);
                       }
                       if (dev.fan_timer_valid) {
                           id({{ dev.id }}_fan_timer_minutes).publish_state(dev.fan_timer_minutes);
-                          id({{ dev.id }}_fan_timer_h).publish_state((dev.fan_timer_minutes + 59) / 60);
                       }
                   } else if (dev.ever_seen) {
                       // Only binary_sensor entities derive from StatefulEntityBase
