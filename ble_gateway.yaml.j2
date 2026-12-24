@@ -37,6 +37,13 @@ esphome:
                       id({{ dev.id }}_fan_sw).publish_state(dev.fan_on);
                       id({{ dev.id }}_brt).publish_state(dev.brightness);
                       id({{ dev.id }}_ct).publish_state(dev.color_temp);
+                      esphome::light::LightColorValues native_light_values;
+                      native_light_values.set_color_mode(esphome::light::ColorMode::COLOR_TEMPERATURE);
+                      native_light_values.set_state(dev.light_on);
+                      native_light_values.set_brightness(dev.brightness / 100.0f);
+                      native_light_values.set_color_temperature_kelvin(dev.color_temp);
+                      id({{ dev.id }}_native_light).set_external_state(native_light_values);
+                      id({{ dev.id }}_native_light).set_available(true);
                       id({{ dev.id }}_spd).publish_state(dev.fan_speed);
                       id({{ dev.id }}_brt_n).publish_state(dev.brightness);
                       id({{ dev.id }}_ct_n).publish_state(dev.color_temp);
@@ -57,6 +64,7 @@ esphome:
                       id({{ dev.id }}_fan_on).invalidate_state();
                       id({{ dev.id }}_fan_reverse).invalidate_state();
                       id({{ dev.id }}_fan_nature).invalidate_state();
+                      id({{ dev.id }}_native_light).set_available(false);
                   }
               } {% if not loop.last %}else {% endif %}
               {% endfor %}
