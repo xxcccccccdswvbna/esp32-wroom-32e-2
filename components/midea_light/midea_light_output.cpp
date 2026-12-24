@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <cmath>
 
-void midea_light_set_state(int idx, bool on, int brightness, int kelvin);
+void midea_light_set_state(int idx, bool on, int brightness, int kelvin, bool brightness_changed, bool color_temp_changed);
 
 namespace esphome {
 namespace midea_light {
@@ -10,13 +10,22 @@ namespace midea_light {
 void MideaLightOutput::sync_from_device(light::LightState *state, bool on, float brightness, float kelvin) {
   // A BLE report is authoritative. Update the ESPHome frontend state through
   // LightCall, but suppress the output write it schedules to avoid a BLE loop.
-  this->suppress_next_write_ = true;
+  // Refresh the comparison baseline from the actual device report. Keep the
+  // guard scoped to perform(): a boolean "next write" can accidentally swallow
+  // the next user slider movement if ESPHome emits no write for an unchanged call.
+  this->last_command_on_ = on;
+  this->last_command_brightness_ = std::max(1, std::min(100,
+      static_cast<int>(std::lround(brightness * 100.0f))));
+  this->last_command_kelvin_ = static_cast<int>(std::lround(kelvin));
+  this->have_last_command_state_ = true;
+  this->syncing_from_device_ = true;
   auto call = state->make_call();
   call.set_state(on);
   call.set_brightness(std::max(0.01f, std::min(1.0f, brightness)));
   call.set_color_temperature(1000000.0f / std::max(1.0f, kelvin));
   call.set_transition_length(0);
   call.perform();
+  this->syncing_from_device_ = false;
 }
 
 void midea_light_sync_state(light::LightState *state, bool on, float brightness, float kelvin) {
@@ -26,10 +35,7 @@ void midea_light_sync_state(light::LightState *state, bool on, float brightness,
 }
 
 void MideaLightOutput::write_state(light::LightState *state) {
-  if (this->suppress_next_write_) {
-    this->suppress_next_write_ = false;
-    return;
-  }
+  if (this->syncing_from_device_) return;
   // ESPHome performs an initial write during setup. It must not be interpreted
   // as a user command or send an unexpected OFF packet after reboot.
   if (this->first_write_) {
@@ -51,9 +57,23 @@ void MideaLightOutput::write_state(light::LightState *state) {
   const int brightness_pct = std::max(1, std::min(100,
       static_cast<int>(std::lround(brightness * 100.0f))));
 
-  // The controller maps brightness to 0x51 and color temperature to 0x55,
-  // each with its own paired END frame, matching the HomLux slider behavior.
-  ::midea_light_set_state(this->room_index_, is_on, brightness_pct, kelvin);
+  // Compare HA's new target against the previous HA/device baseline, not the
+  // coarse Kelvin value decoded from BLE. The latter is quantized and can hide
+  // a real slider change.
+  const bool brightness_changed = !this->have_last_command_state_ ||
+      brightness_pct != this->last_command_brightness_;
+  const bool color_temp_changed = !this->have_last_command_state_ ||
+      kelvin != this->last_command_kelvin_;
+
+  this->last_command_on_ = is_on;
+  this->last_command_brightness_ = brightness_pct;
+  this->last_command_kelvin_ = kelvin;
+  this->have_last_command_state_ = true;
+
+  // Native HA sends 0x51 only for brightness changes and 0x55 only for
+  // color-temperature changes; the legacy Bemfa 0x5B path is untouched.
+  ::midea_light_set_state(this->room_index_, is_on, brightness_pct, kelvin,
+                          brightness_changed, color_temp_changed);
 }
 
 }  // namespace midea_light
