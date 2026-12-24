@@ -28,7 +28,6 @@ select:
       - "小夜灯"
       - "延时关"
     optimistic: false
-    restore_mode: DISABLED
     set_action:
       - lambda: 'midea_light_scene_send(${device_index}, x);'
 
