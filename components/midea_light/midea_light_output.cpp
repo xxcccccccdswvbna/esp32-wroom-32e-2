@@ -51,8 +51,8 @@ void MideaLightOutput::write_state(light::LightState *state) {
   const int brightness_pct = std::max(1, std::min(100,
       static_cast<int>(std::lround(brightness * 100.0f))));
 
-  // 0x5B carries brightness and color temperature together. The controller
-  // sends one combined parameter command (plus its paired END frame).
+  // The controller maps brightness to 0x51 and color temperature to 0x55,
+  // each with its own paired END frame, matching the HomLux slider behavior.
   ::midea_light_set_state(this->room_index_, is_on, brightness_pct, kelvin);
 }
 
