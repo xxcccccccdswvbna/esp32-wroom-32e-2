@@ -83,10 +83,6 @@ esp32:
     sdkconfig_options:
       # 与 Arduino 版保持一致的单核模式，避免双核初始化导致崩溃
       CONFIG_FREERTOS_UNICORE: y
-      # Xiaomi Mesh 本地加密直接调用 mbedTLS AES-ECB / CCM API。
-      # ESP-IDF 默认配置可能未启用 AES 实现，导致链接阶段 mbedtls_aes_* undefined reference。
-      CONFIG_MBEDTLS_AES_C: y
-      CONFIG_MBEDTLS_CCM_C: y
     advanced:
       ignore_efuse_mac_crc: true
       ignore_efuse_custom_mac: true
