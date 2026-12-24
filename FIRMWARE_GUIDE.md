@@ -1,7 +1,7 @@
 # ESP32 BLE 网关固件使用与构建指南
 
 > 适用仓库：`xxcccccccdswvbna/esp32-wroom-32e-2`
-> 正式分支：`main`（唯一发布正式固件的分支）
+> 正式分支：`main`（Arduino）；`workbuuy` 保留 Arduino；本分支 `esp-idf` 为 ESP-IDF 架构迁移分支（详见 [ESP_IDF_MIGRATION.md](ESP_IDF_MIGRATION.md)）
 > 文档版本：2026-12-24 · 对应 r488 及后续构建
 
 ---
@@ -127,7 +127,7 @@ BLE 广播接收 ◄── esp32_ble_tracker / bluetooth_proxy ───┘
 - **双队列公平调度**：Mesh 与 Midea 分队列；Mesh 有任务等待时最多连续放行 2 个 Midea 任务；美的控制帧与 END 帧打包为同一个 Job，不会被 Mesh 插到中间。
 - **队列保护**：容量上限 24（含正在执行任务），记录丢弃、发送数量、排队等待、任务耗时、高水位与 GAP 超时计数。
 - **扫描占空比**：`interval: 120ms / window: 75ms`（62.5%），`active: false`，提升广播接收率同时避免 SCAN_REQ 抢占发射。
-- **单核稳定性**：`CONFIG_FREERTOS_UNICORE: y`，Arduino 框架，4MB flash。
+- **单核稳定性**：`CONFIG_FREERTOS_UNICORE: y`，4MB flash；`main` / `workbuuy` 使用 Arduino 框架，本分支 `esp-idf` 使用 ESP-IDF 框架（框架差异与优势对比见 [ESP_IDF_MIGRATION.md](ESP_IDF_MIGRATION.md)）。
 
 ### 4.2 小米 Mesh 本地引擎
 
