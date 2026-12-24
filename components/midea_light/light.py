@@ -1,0 +1,16 @@
+import esphome.codegen as cg
+import esphome.config_validation as cv
+from esphome.components import light
+
+midea_light_ns = cg.esphome_ns.namespace("midea_light")
+MideaLightOutput = midea_light_ns.class_("MideaLightOutput", light.LightOutput)
+
+CONFIG_SCHEMA = light.light_schema(
+    MideaLightOutput, type_=light.LightType.BRIGHTNESS_ONLY
+).extend({
+    cv.Required("room_index"): cv.int_range(min=0, max=3),
+})
+
+async def to_code(config):
+    var = await light.new_light(config)
+    cg.add(var.set_room_index(config["room_index"]))
