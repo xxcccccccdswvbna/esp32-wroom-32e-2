@@ -1,0 +1,83 @@
+name: Clean Old Releases (Keep Two)
+
+on:
+  workflow_dispatch:
+    inputs:
+      keep_tags:
+        description: "要保留的两个新 Release Tag，逗号分隔"
+        required: true
+        type: string
+      confirm_delete:
+        description: "确认删除除此两个 Tag 外的所有 Releases 及其对应 Tags"
+        required: true
+        type: choice
+        options:
+          - "no"
+          - "yes"
+        default: "no"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: clean-old-releases
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    if: \${{ inputs.confirm_delete == 'yes' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete all releases except the two specified
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const keepTags = [...new Set(
+              '\${{ inputs.keep_tags }}'.split(',').map(s => s.trim()).filter(Boolean)
+            )];
+
+            if (keepTags.length !== 2) {
+              core.setFailed('安全停止：必须准确填写两个不同的 Tag。未删除任何内容。');
+              return;
+            }
+
+            const releases = await github.paginate(
+              github.rest.repos.listReleases,
+              { owner, repo, per_page: 100 }
+            );
+
+            const missing = keepTags.filter(tag => !releases.some(r => r.tag_name === tag));
+            if (missing.length) {
+              core.setFailed('安全停止：找不到要保留的 Release：' + missing.join(', ') + '。未删除任何内容。');
+              return;
+            }
+
+            const targets = releases.filter(r => !keepTags.includes(r.tag_name));
+            core.info('共找到 ' + releases.length + ' 个 Releases；保留 ' + keepTags.join(', ') + '；将删除 ' + targets.length + ' 个其余 Releases。');
+
+            for (const release of targets) {
+              core.info('删除 Release ' + release.tag_name);
+              await github.rest.repos.deleteRelease({
+                owner, repo, release_id: release.id
+              });
+
+              try {
+                await github.rest.git.deleteRef({
+                  owner, repo, ref: 'tags/' + release.tag_name
+                });
+                core.info('已删除对应 Tag ' + release.tag_name);
+              } catch (error) {
+                if (error.status === 404) {
+                  core.info('Tag ' + release.tag_name + ' 已不存在');
+                } else {
+                  throw error;
+                }
+              }
+            }
+
+            core.notice('清理完成：保留 ' + keepTags.join(', ') + '；删除 ' + targets.length + ' 个旧 Releases 及对应 Tags。');
+      - name: Explain skipped cleanup
+        if: \${{ inputs.confirm_delete != 'yes' }}
+        run: echo "未选择 yes，安全退出；没有删除任何 Release。"
