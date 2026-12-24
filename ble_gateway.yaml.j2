@@ -78,9 +78,10 @@ esp32:
   board: esp32dev
   flash_size: 4MB
   framework:
-    type: arduino
+    # main 分支统一使用 ESP-IDF；workbuuy 分支保留 Arduino 架构
+    type: esp-idf
     sdkconfig_options:
-      # 强制单核模式，防止双核初始化导致崩溃
+      # 与 Arduino 版保持一致的单核模式，避免双核初始化导致崩溃
       CONFIG_FREERTOS_UNICORE: y
     advanced:
       ignore_efuse_mac_crc: true

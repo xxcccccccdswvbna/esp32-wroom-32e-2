@@ -1,5 +1,5 @@
 #pragma once
-#include <Arduino.h>  // millis()
+#include "esphome/core/hal.h"  // esphome::millis(), framework-independent (Arduino + ESP-IDF)
 #include <algorithm>
 #include <climits>
 #include <cmath>
@@ -179,14 +179,14 @@ struct MideaDevice {
     std::string mac_str() const { return mac_bytes_to_str(mac); }
 
     int effective_color_temp() const {
-        if (pending_kelvin > 0 && (uint32_t) (millis() - pending_kelvin_ms) < 15000U)
+        if (pending_kelvin > 0 && (uint32_t) (esphome::millis() - pending_kelvin_ms) < 15000U)
             return pending_kelvin;
         return color_temp_valid ? color_temp : 4600;
     }
 
     void set_pending_kelvin(int kelvin) {
         pending_kelvin = std::max(2700, std::min(6500, kelvin));
-        pending_kelvin_ms = millis();
+        pending_kelvin_ms = esphome::millis();
     }
 
     void confirm_color_temp(int kelvin) {
@@ -319,7 +319,7 @@ static void midea_light_scene_send(int idx, const std::string &scene) {
 
 static void device_publish_bemfa(MideaDevice& dev) {
     if (!g_mqtt_pub_fn) return;
-    const uint32_t now = millis();
+    const uint32_t now = esphome::millis();
     if (dev.last_publish_ms != 0 && (uint32_t) (now - dev.last_publish_ms) < 200U) {
         dev.bemfa_pending = true;
         return;
@@ -359,7 +359,7 @@ static void tick_bemfa_publish() {
 }
 
 static void tick_device_presence() {
-    const uint32_t now = millis();
+    const uint32_t now = esphome::millis();
     for (int i = 0; i < DEVICE_COUNT; ++i) {
         MideaDevice& dev = g_devices[i];
         if (dev.online && (uint32_t) (now - dev.last_seen_ms) >= 60000U) {
@@ -445,7 +445,7 @@ static int parse_ble_device(const uint8_t* raw, size_t sz, int idx, size_t i) {
     if (cct_report_valid) color_temp = raw_to_kelvin(alt ? raw[i + 12] : raw[i + 13]);
     if (fan_on && (fan_speed < 1 || fan_speed > 6)) fan_speed = 1;
 
-    const uint32_t now = millis();
+    const uint32_t now = esphome::millis();
     const bool came_online = !dev.online;
     dev.last_seen_ms = now;
     dev.ever_seen = true;
@@ -579,7 +579,7 @@ static void handle_fan_mqtt(int idx, const std::string& p) {
 
 static void tick_heartbeat() {
     static uint32_t last_hb = 0;
-    const uint32_t now = millis();
+    const uint32_t now = esphome::millis();
     if ((uint32_t) (now - last_hb) < 60000U) return;
     last_hb = now;
     publish_all_devices();
