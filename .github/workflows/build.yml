@@ -190,3 +190,4 @@ jobs:
             out/*.bin
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+# Trigger build for the Chinese display-name template fix (no functional workflow change).
