@@ -7,7 +7,29 @@ void midea_light_set_state(int idx, bool on, int brightness, int kelvin);
 namespace esphome {
 namespace midea_light {
 
+void MideaLightOutput::sync_from_device(light::LightState *state, bool on, float brightness, float kelvin) {
+  // A BLE report is authoritative. Update the ESPHome frontend state through
+  // LightCall, but suppress the output write it schedules to avoid a BLE loop.
+  this->suppress_next_write_ = true;
+  auto call = state->make_call();
+  call.set_state(on);
+  call.set_brightness(std::max(0.01f, std::min(1.0f, brightness)));
+  call.set_color_temperature(1000000.0f / std::max(1.0f, kelvin));
+  call.set_transition_length(0);
+  call.perform();
+}
+
+void midea_light_sync_state(light::LightState *state, bool on, float brightness, float kelvin) {
+  if (state == nullptr || state->get_output() == nullptr) return;
+  auto *output = static_cast<MideaLightOutput *>(state->get_output());
+  output->sync_from_device(state, on, brightness, kelvin);
+}
+
 void MideaLightOutput::write_state(light::LightState *state) {
+  if (this->suppress_next_write_) {
+    this->suppress_next_write_ = false;
+    return;
+  }
   // ESPHome performs an initial write during setup. It must not be interpreted
   // as a user command or send an unexpected OFF packet after reboot.
   if (this->first_write_) {
