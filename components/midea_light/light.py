@@ -10,7 +10,8 @@ MideaLightOutput = midea_light_ns.class_("MideaLightOutput", light.LightOutput)
 CONFIG_SCHEMA = light.light_schema(
     MideaLightOutput, type_=light.LightType.BRIGHTNESS_ONLY
 ).extend({
-    cv.Required("room_index"): cv.int_range(min=0, max=3),
+    # Upper bound is enforced at runtime against DEVICE_COUNT in C++.
+    cv.Required("room_index"): cv.int_range(min=0),
 })
 
 async def to_code(config):

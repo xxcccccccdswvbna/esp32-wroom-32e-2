@@ -46,7 +46,8 @@ esphome:
                               id({{ dev.id }}_native_light),
                               dev.light_on,
                               dev.brightness / 100.0f,
-                              static_cast<float>(dev.color_temp));
+                              static_cast<float>(dev.color_temp),
+                              dev.color_temp_valid);
                       }
                       id({{ dev.id }}_spd).publish_state(dev.fan_speed);
                       id({{ dev.id }}_brt_n).publish_state(dev.brightness);
@@ -138,19 +139,20 @@ api:
       then:
         - lambda: |-
             if (room < 0 || room >= DEVICE_COUNT) return;
-            ble_queue_add(g_devices[room].cmd_brightness(pct));
+            ble_queue_add(g_devices[room].cmd_brightness(std::max(1, std::min(100, pct))));
     - service: midea_color_temp
       variables: { room: int, kelvin: int }
       then:
         - lambda: |-
             if (room < 0 || room >= DEVICE_COUNT) return;
-            ble_queue_add(g_devices[room].cmd_color_temp(kelvin));
+            ble_queue_add(g_devices[room].cmd_color_temp(std::max(2700, std::min(6500, kelvin))));
     - service: midea_fan
       variables: { room: int, is_on: bool, speed: int }
       then:
         - lambda: |-
             if (room < 0 || room >= DEVICE_COUNT) return;
-            ble_queue_add(is_on ? midea_fan_on(g_devices[room].mac_str(), speed) : g_devices[room].cmd_fan_off());
+            ble_queue_add(is_on ? midea_fan_on(g_devices[room].mac_str(), std::max(1, std::min(6, speed)))
+                                : g_devices[room].cmd_fan_off());
     - service: midea_fan_reverse
       variables: { room: int }
       then:
@@ -206,12 +208,6 @@ ble_adv_proxy:
 
 # ===================== 全局变量 =====================
 globals:
-  {% for dev in devices %}
-  - id: {{ dev.id }}_current_ct_kelvin
-    type: int
-    restore_value: no
-    initial_value: '4600'
-  {% endfor %}
   {% if variant_cfg.with_button %}
   # 有按键版: 当前选中的小米灯索引 + 美的房间索引
   - id: cur_mesh_light
