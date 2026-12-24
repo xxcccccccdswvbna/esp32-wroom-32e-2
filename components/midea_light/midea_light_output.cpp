@@ -67,11 +67,19 @@ void MideaLightOutput::write_state(light::LightState *state) {
   }
 
   bool is_on = false;
-  float color_temperature_mireds = 1000000.0f / 4600.0f;
+  // ESPHome current_values_as_ct() returns a normalized 0..1 position
+  // between the light's min/max mired limits, NOT a mired value.
+  float color_temperature_ratio = 0.5f;
   float brightness = 0.5f;
 
   state->current_values_as_binary(&is_on);
-  state->current_values_as_ct(&color_temperature_mireds, &brightness);
+  state->current_values_as_ct(&color_temperature_ratio, &brightness);
+
+  const auto traits = state->get_traits();
+  const float min_mireds = traits.get_min_mireds();
+  const float max_mireds = traits.get_max_mireds();
+  const float color_temperature_mireds =
+      min_mireds + color_temperature_ratio * (max_mireds - min_mireds);
 
   int kelvin = 4600;
   if (color_temperature_mireds > 0.0f) {
