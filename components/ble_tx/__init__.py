@@ -10,6 +10,7 @@ BLETx = ble_tx_ns.class_("BLETx", cg.Component)
 
 CONFIG_SCHEMA = cv.Schema({
     cv.GenerateID(): cv.declare_id(BLETx),
+    cv.GenerateID(esp32_ble.CONF_BLE_ID): cv.use_id(esp32_ble.ESP32BLE),
 }).extend(cv.COMPONENT_SCHEMA)
 
 
