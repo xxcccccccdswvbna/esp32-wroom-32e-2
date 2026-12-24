@@ -33,7 +33,6 @@ esphome:
                   if (dev.online) {
                       id({{ dev.id }}_light_on).publish_state(dev.light_on);
                       id({{ dev.id }}_fan_on).publish_state(dev.fan_on);
-                      id({{ dev.id }}_light_sw).publish_state(dev.light_on);
                       id({{ dev.id }}_brt).publish_state(dev.brightness);
                       id({{ dev.id }}_ct).publish_state(dev.color_temp);
                       if (dev.native_sync_ct_only) {
@@ -49,8 +48,6 @@ esphome:
                               dev.color_temp_valid);
                       }
                       id({{ dev.id }}_spd).publish_state(dev.fan_speed);
-                      id({{ dev.id }}_brt_n).publish_state(dev.brightness);
-                      id({{ dev.id }}_ct_n).publish_state(dev.color_temp);
                       if (!dev.native_sync_ct_only) {
                           esphome::midea_fan::midea_fan_sync_state(
                               id({{ dev.id }}_native_fan),
