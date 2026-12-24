@@ -30,12 +30,14 @@ jobs:
     steps:
       - name: Delete all releases except the two specified
         uses: actions/github-script@v7
+        env:
+          KEEP_TAGS: ${{ inputs.keep_tags }}
         with:
           script: |
             const owner = context.repo.owner;
             const repo = context.repo.repo;
             const keepTags = [...new Set(
-              '${{ inputs.keep_tags }}'.split(',').map(s => s.trim()).filter(Boolean)
+              process.env.KEEP_TAGS.split(',').map(s => s.trim()).filter(Boolean)
             )];
 
             if (keepTags.length !== 2) {
