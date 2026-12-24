@@ -71,8 +71,11 @@ jobs:
                 });
                 core.info('已删除对应 Tag ' + release.tag_name);
               } catch (error) {
-                if (error.status === 404) {
-                  core.info('Tag ' + release.tag_name + ' 已不存在');
+                if (
+                  error.status === 404 ||
+                  (error.status === 422 && String(error.message || '').includes('Reference does not exist'))
+                ) {
+                  core.info('Tag ' + release.tag_name + ' 已不存在，跳过 Tag 删除并继续。');
                 } else {
                   throw error;
                 }
