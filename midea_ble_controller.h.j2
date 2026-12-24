@@ -128,13 +128,8 @@ struct MideaDevice {
     uint32_t last_seen_ms = 0;
     // 首次收到有效广播时也同步一次，避免默认值与广播值相同而漏发 HA 初始状态。
     bool state_initialized = false;
-    // Color temperature is accepted only after two consecutive identical BLE reports.
-    // This rejects alternating/transient advertisement values without delaying
-    // power and brightness synchronization.
-    uint8_t ct_pending_raw = 0;
-    uint8_t ct_pending_count = 0;
-    uint8_t ct_stable_raw = 0;
-    bool ct_stable_valid = false;
+    // Set only while the synchronous HA callback is handling a CCT-only BLE update.
+    bool native_sync_ct_only = false;
     uint32_t last_publish_ms = 0;
     bool bemfa_pending = false;
     std::string light_up_topic, fan_up_topic, reverse_up_topic, nature_up_topic, timer_up_topic;
@@ -311,23 +306,8 @@ static int parse_ble_advertisement(const std::vector<uint8_t>& raw) {
         const bool fan_on = (mode != 0x10 && mode != 0x11);
         const int brightness = raw_to_percent(payload[14]);
 
-        // CCT is the only field observed to oscillate between BLE reports.
-        // Require two consecutive identical raw values before accepting a
-        // new color temperature; keep the last stable value during alternation.
-        const uint8_t ct_raw = payload[15];
-        if (dev.ct_pending_count == 0 || dev.ct_pending_raw != ct_raw) {
-            dev.ct_pending_raw = ct_raw;
-            dev.ct_pending_count = 1;
-        } else if (dev.ct_pending_count < 2) {
-            ++dev.ct_pending_count;
-        }
-        if (dev.ct_pending_count >= 2 &&
-            (!dev.ct_stable_valid || dev.ct_stable_raw != ct_raw)) {
-            dev.ct_stable_raw = ct_raw;
-            dev.ct_stable_valid = true;
-        }
-        const int color_temp = dev.ct_stable_valid
-            ? raw_to_kelvin(dev.ct_stable_raw) : dev.color_temp;
+        // Read brightness and CCT independently from their own protocol bytes.
+        const int color_temp = raw_to_kelvin(payload[15]);
         const int fan_speed = (int)payload[18] + 1;
 
         const bool reverse_now = (mode & 0x20) != 0;
@@ -342,6 +322,9 @@ static int parse_ble_advertisement(const std::vector<uint8_t>& raw) {
         dev.fan_timer_minutes = timer_now;
         dev.fan_timer_valid = true;
 
+        const bool on_changed = dev.light_on != light_on;
+        const bool brightness_changed = dev.brightness != brightness;
+        const bool color_temp_changed = dev.color_temp != color_temp;
         const bool light_changed = dev.update_light(light_on, brightness, color_temp);
         const bool fan_changed = dev.update_fan(fan_on, fan_speed);
         const bool first_report = !dev.state_initialized;
@@ -349,7 +332,11 @@ static int parse_ble_advertisement(const std::vector<uint8_t>& raw) {
 
         if (light_changed || fan_changed || extra_changed || first_report || came_online) {
             device_publish_bemfa(dev);
+            // If only CCT changed, update only the HA color-temperature field.
+            // Do not send an unnecessary brightness/on-state LightCall.
+            dev.native_sync_ct_only = color_temp_changed && !on_changed && !brightness_changed && !first_report;
             if (g_sync_callback) g_sync_callback(idx, dev);
+            dev.native_sync_ct_only = false;
             return idx;
         }
         return -1;
