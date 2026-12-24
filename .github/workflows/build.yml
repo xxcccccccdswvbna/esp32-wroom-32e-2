@@ -97,6 +97,10 @@ jobs:
           echo "build_time=$BUILD_TIME" >> "$GITHUB_ENV"
           echo "build_version=$BUILD_VERSION" >> "$GITHUB_ENV"
 
+      # 中文显示名与 ASCII 内部 ID 分离：仅调整非 ASCII 实体的身份计算
+      - name: Patch ESPHome Chinese entity identity
+        run: python scripts/patch_esphome_identity.py
+
       - name: Compile ESPHome Firmware
         run: esphome compile ${{ matrix.config }}
 
