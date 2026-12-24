@@ -83,6 +83,9 @@ esp32:
     sdkconfig_options:
       # 与 Arduino 版保持一致的单核模式，避免双核初始化导致崩溃
       CONFIG_FREERTOS_UNICORE: y
+      # xiaomi_mesh.h 本地 AES-ECB / AES-CCM 原语在 ESP-IDF 默认裁剪下不链接
+      CONFIG_MBEDTLS_AES_C: y
+      CONFIG_MBEDTLS_CCM_C: y
     advanced:
       ignore_efuse_mac_crc: true
       ignore_efuse_custom_mac: true
