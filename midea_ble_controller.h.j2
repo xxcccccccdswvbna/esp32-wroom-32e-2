@@ -372,59 +372,49 @@ static void tick_device_presence() {
     }
 }
 
-static int parse_ble_advertisement(const std::vector<uint8_t>& raw) {
-    // ESPHome get_manufacturer_datas() may provide either the full manufacturer
-    // value (A8 06 81 53...) or only its vendor payload (81 53...). Anchor at
-    // the 0x81 0x53 0x01 header so offsets are independent of the representation.
-    size_t payload_pos = raw.size();
-    for (size_t pos = 0; pos + 20 <= raw.size(); ++pos) {
-        if (raw[pos] == 0x81 && raw[pos + 1] == 0x53 && raw[pos + 2] == 0x01) {
-            payload_pos = pos;
-            break;
-        }
-    }
-    if (payload_pos == raw.size()) return -1;
+// Parse one HomLux/Midea state advertisement by locating the 6-byte reversed
+// MAC anywhere in the manufacturer data. Two report layouts exist in the field:
+//   A) "alt" layout (mode = raw[i+8] in {0x10,0x11,0x12,0x13,0x20,0x21,0x32,0x33}):
+//      [i+9] fan mode, [i+11] brightness, [i+12] CCT, [i+13..14] timer,
+//      [i+15] fan speed - 1.  This is the 0x8153 20-byte payload used by
+//      living-room / master-bedroom lamps.
+//   B) legacy layout: [i+7] light bit, [i+12] brightness, [i+13] CCT,
+//      [i+16] fan bit, [i+17] fan speed - 1.  Used by dining-room / second-bedroom
+//      lamps.  Anchoring on 0x81 0x53 0x01 alone silently dropped these devices.
+static int parse_ble_device(const uint8_t* raw, size_t sz, int idx, size_t i) {
+    MideaDevice& dev = g_devices[idx];
+    if (i < 2 || i + 6 > sz || memcmp(&raw[i], dev.mac, 6) != 0) return -1;
+    const int rem = (int) (sz - i);
+    const uint8_t mode = (rem >= 9) ? raw[i + 8] : 0;
+    const bool alt = (mode == 0x10 || mode == 0x11 || mode == 0x12 || mode == 0x13 ||
+                      mode == 0x20 || mode == 0x21 || mode == 0x32 || mode == 0x33);
+    if (alt && rem < 16) return -1;
+    if (!alt && rem < 8) return -1;
 
-    const uint8_t* payload = raw.data() + payload_pos;
-    // 20-byte 0x8153 state payload:
-    // [0..2] header/version, [3..8] reversed MAC, [11] mode,
-    // [12] fan mode, [14] brightness, [15] color temperature,
-    // [16..17] delay-off minutes, [18] fan speed.
-    for (int idx = 0; idx < DEVICE_COUNT; ++idx) {
-        MideaDevice& dev = g_devices[idx];
-        if (memcmp(payload + 3, dev.mac, 6) != 0) continue;
+    bool light_on = false;
+    bool fan_on = false;
+    int brightness = dev.brightness;
+    int color_temp = dev.color_temp;
+    int fan_speed = dev.fan_speed;
+    bool reverse_now = dev.fan_reverse;
+    bool nature_now = dev.fan_nature;
+    int timer_now = dev.fan_timer_minutes;
+    bool extra_changed = false;
+    uint8_t brightness_raw = 0;
+    bool has_brightness = false;
+    bool cct_report_valid = false;
 
-        const uint8_t mode = payload[11];
-        const uint32_t now = millis();
-        const bool came_online = !dev.online;
-        dev.last_seen_ms = now;
-        dev.ever_seen = true;
-        dev.online = true;
-
-        const bool light_on = (mode & 0x01) != 0;
-        // Empirical HomLux rule: mode 0x10 / 0x11 means fan off.
-        const bool fan_on = (mode != 0x10 && mode != 0x11);
-        // 0x5B preset brightness levels reported by the lamp:
-        // 0xFF = 明亮, 0x70..0x8F = 柔和, everything else = 自定义.
-        const uint8_t brightness_raw = payload[14];
-        const std::string scene_now = (brightness_raw >= 0xF0) ? "明亮"
-                                    : (brightness_raw >= 0x70 && brightness_raw <= 0x8F) ? "柔和"
-                                    : "自定义";
-        const bool scene_changed = dev.scene != scene_now;
-        dev.scene = scene_now;
-        const int brightness = raw_to_percent(brightness_raw);
-
-        // 0xFF is a placeholder / "no valid CCT" marker. Never decode it as
-        // 6500K and never let it overwrite the last valid color temperature.
-        const bool cct_report_valid = payload[15] != 0xFF;
-        const bool had_valid_ct = dev.color_temp_valid;
-        const int color_temp = cct_report_valid ? raw_to_kelvin(payload[15]) : dev.color_temp;
-        const int fan_speed = (int) payload[18] + 1;
-
-        const bool reverse_now = (mode & 0x20) != 0;
-        const bool nature_now = payload[12] == 0x02;
-        const int timer_now = ((int) payload[16] << 8) | (int) payload[17];
-        const bool extra_changed = !dev.fan_extra_valid ||
+    if (alt) {
+        light_on = (mode == 0x11 || mode == 0x13 || mode == 0x21 || mode == 0x33);
+        fan_on = (mode != 0x10 && mode != 0x11);
+        brightness_raw = raw[i + 11];
+        has_brightness = true;
+        cct_report_valid = raw[i + 12] != 0xFF;
+        reverse_now = (mode & 0x20) != 0;
+        nature_now = raw[i + 9] == 0x02;
+        timer_now = ((int) raw[i + 13] << 8) | (int) raw[i + 14];
+        fan_speed = (int) raw[i + 15] + 1;
+        extra_changed = !dev.fan_extra_valid ||
             dev.fan_reverse != reverse_now || dev.fan_nature != nature_now ||
             !dev.fan_timer_valid || dev.fan_timer_minutes != timer_now;
         dev.fan_reverse = reverse_now;
@@ -432,27 +422,68 @@ static int parse_ble_advertisement(const std::vector<uint8_t>& raw) {
         dev.fan_extra_valid = true;
         dev.fan_timer_minutes = timer_now;
         dev.fan_timer_valid = true;
+    } else {
+        if (rem >= 8) light_on = (raw[i + 7] & 0x01) != 0;
+        if (rem >= 13) { brightness_raw = raw[i + 12]; has_brightness = true; }
+        if (rem >= 14) cct_report_valid = raw[i + 13] != 0xFF;
+        if (rem >= 17) fan_on = (raw[i + 16] & 0x01) != 0;
+        if (rem >= 18) fan_speed = (int) raw[i + 17] + 1;
+    }
 
-        const bool on_changed = dev.light_on != light_on;
-        const bool brightness_changed = dev.brightness != brightness;
-        const bool color_temp_changed = cct_report_valid && (!had_valid_ct || dev.color_temp != color_temp);
-        if (cct_report_valid) dev.confirm_color_temp(color_temp);
-        const bool light_changed = dev.update_light(light_on, brightness, dev.color_temp);
-        const bool fan_changed = dev.update_fan(fan_on, fan_speed);
-        const bool first_report = !dev.state_initialized;
-        if (first_report) dev.state_initialized = true;
+    if (has_brightness) {
+        brightness = raw_to_percent(brightness_raw);
+        // 0x5B preset brightness levels reported by the lamp:
+        // 0xF0..0xFF = 明亮, 0x70..0x8F = 柔和, everything else = 自定义.
+        const std::string scene_now = (brightness_raw >= 0xF0) ? "明亮"
+                                    : (brightness_raw >= 0x70 && brightness_raw <= 0x8F) ? "柔和"
+                                    : "自定义";
+        extra_changed = extra_changed || dev.scene != scene_now;
+        dev.scene = scene_now;
+    }
+    // 0xFF is a placeholder / "no valid CCT" marker. Never decode it as
+    // 6500K and never let it overwrite the last valid color temperature.
+    if (cct_report_valid) color_temp = raw_to_kelvin(alt ? raw[i + 12] : raw[i + 13]);
+    if (fan_on && (fan_speed < 1 || fan_speed > 6)) fan_speed = 1;
 
-        if (light_changed || fan_changed || color_temp_changed || extra_changed ||
-            scene_changed || first_report || came_online) {
-            device_publish_bemfa(dev);
-            // If only CCT changed, update only the HA color-temperature field.
-            dev.native_sync_ct_only = cct_report_valid && color_temp_changed &&
-                                      !on_changed && !brightness_changed && !first_report;
-            if (g_sync_callback) g_sync_callback(idx, dev);
-            dev.native_sync_ct_only = false;
-            return idx;
+    const uint32_t now = millis();
+    const bool came_online = !dev.online;
+    dev.last_seen_ms = now;
+    dev.ever_seen = true;
+    dev.online = true;
+
+    const bool had_valid_ct = dev.color_temp_valid;
+    const bool on_changed = dev.light_on != light_on;
+    const bool brightness_changed = dev.brightness != brightness;
+    const bool color_temp_changed = cct_report_valid && (!had_valid_ct || dev.color_temp != color_temp);
+    if (cct_report_valid) dev.confirm_color_temp(color_temp);
+    const bool light_changed = dev.update_light(light_on, brightness, dev.color_temp);
+    const bool fan_changed = dev.update_fan(fan_on, fan_speed);
+    const bool first_report = !dev.state_initialized;
+    if (first_report) dev.state_initialized = true;
+
+    if (light_changed || fan_changed || color_temp_changed || extra_changed ||
+        first_report || came_online) {
+        device_publish_bemfa(dev);
+        // If only CCT changed, update only the HA color-temperature field.
+        dev.native_sync_ct_only = cct_report_valid && color_temp_changed &&
+                                  !on_changed && !brightness_changed && !first_report;
+        if (g_sync_callback) g_sync_callback(idx, dev);
+        dev.native_sync_ct_only = false;
+        return idx;
+    }
+    return -1;
+}
+
+static int parse_ble_advertisement(const std::vector<uint8_t>& raw) {
+    if (raw.size() < 8) return -1;
+    // Scan every candidate MAC offset once rather than requiring a fixed
+    // 0x81 0x53 0x01 header and MAC at payload+3.
+    for (size_t pos = 2; pos + 6 <= raw.size(); ++pos) {
+        for (int idx = 0; idx < DEVICE_COUNT; ++idx) {
+            if (memcmp(raw.data() + pos, g_devices[idx].mac, 6) != 0) continue;
+            const int parsed = parse_ble_device(raw.data(), raw.size(), idx, pos);
+            if (parsed >= 0) return parsed;
         }
-        return -1;
     }
     return -1;
 }
