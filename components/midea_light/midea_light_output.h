@@ -28,8 +28,8 @@ class MideaLightOutput : public light::LightOutput {
   bool suppress_next_write_{false};
 };
 
-}  // namespace midea_light
-}  // namespace esphome
-
 // Update a mirrored native light from a real Midea BLE state report.
 void midea_light_sync_state(light::LightState *state, bool on, float brightness, float kelvin);
+
+}  // namespace midea_light
+}  // namespace esphome
