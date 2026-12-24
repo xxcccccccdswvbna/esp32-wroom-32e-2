@@ -21,6 +21,7 @@ class MideaLightOutput : public light::LightOutput {
 
   void write_state(light::LightState *state) override;
   void sync_from_device(light::LightState *state, bool on, float brightness, float kelvin);
+  void sync_color_temp_from_device(light::LightState *state, float kelvin);
 
  private:
   uint8_t room_index_{0};
@@ -34,6 +35,7 @@ class MideaLightOutput : public light::LightOutput {
 
 // Update a mirrored native light from a real Midea BLE state report.
 void midea_light_sync_state(light::LightState *state, bool on, float brightness, float kelvin);
+void midea_light_sync_color_temp(light::LightState *state, float kelvin);
 
 }  // namespace midea_light
 }  // namespace esphome
