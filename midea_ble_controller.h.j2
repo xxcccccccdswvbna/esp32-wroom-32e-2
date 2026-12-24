@@ -198,13 +198,20 @@ void midea_light_set_state(int idx, bool on, int brightness, int kelvin) {
     }
 
     const bool needs_power_on = !have_live_state || !dev.light_on;
-    const bool needs_parameters = !have_live_state ||
-        dev.brightness != brightness || dev.color_temp != kelvin;
+    const bool brightness_changed = !have_live_state || dev.brightness != brightness;
+    const bool color_temp_changed = !have_live_state || dev.color_temp != kelvin;
 
     if (needs_power_on)
         ble_queue_add(dev.cmd_light_on());
-    if (needs_parameters)
+
+    // Match HomLux fan-light controls: color temperature is a standalone
+    // 0x55 command with a 0..255 parameter, not only a 0x5B combo update.
+    // Keep 0x5B for brightness changes; when both values change it carries
+    // both values in one BLE transaction.
+    if (brightness_changed)
         ble_queue_add(midea_light_brightness(dev.mac_str(), brightness, kelvin));
+    else if (color_temp_changed)
+        ble_queue_add(midea_light_color_temp(dev.mac_str(), kelvin));
 }
 
 static void device_publish_bemfa(MideaDevice& dev) {
