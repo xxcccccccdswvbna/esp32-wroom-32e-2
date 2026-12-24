@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   cleanup:
-    if: \${{ inputs.confirm_delete == 'yes' }}
+    if: ${{ inputs.confirm_delete == 'yes' }}
     runs-on: ubuntu-latest
     steps:
       - name: Delete all releases except the two specified
@@ -35,7 +35,7 @@ jobs:
             const owner = context.repo.owner;
             const repo = context.repo.repo;
             const keepTags = [...new Set(
-              '\${{ inputs.keep_tags }}'.split(',').map(s => s.trim()).filter(Boolean)
+              '${{ inputs.keep_tags }}'.split(',').map(s => s.trim()).filter(Boolean)
             )];
 
             if (keepTags.length !== 2) {
@@ -79,5 +79,5 @@ jobs:
 
             core.notice('清理完成：保留 ' + keepTags.join(', ') + '；删除 ' + targets.length + ' 个旧 Releases 及对应 Tags。');
       - name: Explain skipped cleanup
-        if: \${{ inputs.confirm_delete != 'yes' }}
+        if: ${{ inputs.confirm_delete != 'yes' }}
         run: echo "未选择 yes，安全退出；没有删除任何 Release。"
