@@ -104,7 +104,7 @@ static std::string mac_bytes_to_str(const uint8_t* mac) {
     char buf[13]; snprintf(buf, sizeof(buf), "%02X%02X%02X%02X%02X%02X", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]); return std::string(buf);
 }
 static int raw_to_percent(uint8_t raw) { int p = (int)(raw / 255.0f * 100.0f); return (p < 0) ? 0 : ((p > 100) ? 100 : p); }
-static int raw_to_kelvin(uint8_t raw) { int p = (int)(raw / 255.0f * 100.0f); if(p<0)p=0; if(p>100)p=100; return 2700 + (6500 - 2700) * p / 100; }
+static int raw_to_kelvin(uint8_t raw) { return 2700 + (3800 * (int)raw) / 255; }
 
 #define DEVICE_COUNT {{ devices | length }}
 
@@ -269,70 +269,69 @@ static void tick_device_presence() {
     }
 }
 
-static int parse_ble_device(const uint8_t* raw, size_t sz, int idx, size_t i) {
-    MideaDevice& dev = g_devices[idx];
-    if (i < 2 || i + 6 > sz || memcmp(&raw[i], dev.mac, 6) != 0) return -1;
-    int rem = (int)(sz - i); if (rem < 16) return -1;
+static int parse_ble_advertisement(const std::vector<uint8_t>& raw) {
+    // ESPHome get_manufacturer_datas() may provide either the complete
+    // manufacturer value (A8 06 81 53...) or only its vendor payload
+    // (81 53...). Always anchor parsing at the protocol header so offsets
+    // are independent of the scanner's manufacturer-data representation.
+    size_t payload_pos = raw.size();
+    for (size_t pos = 0; pos + 20 <= raw.size(); ++pos) {
+        if (raw[pos] == 0x81 && raw[pos + 1] == 0x53 && raw[pos + 2] == 0x01) {
+            payload_pos = pos;
+            break;
+        }
+    }
+    if (payload_pos == raw.size()) return -1;
+
+    const uint8_t* payload = raw.data() + payload_pos;
+    // 20-byte 0x8153 state payload:
+    // [0..2] header/version, [3..8] reversed MAC, [11] mode,
+    // [12] fan mode, [14] brightness, [15] color temperature,
+    // [16..17] delay-off minutes, [18] fan speed.
+    for (int idx = 0; idx < DEVICE_COUNT; ++idx) {
+        MideaDevice& dev = g_devices[idx];
+        if (memcmp(payload + 3, dev.mac, 6) != 0) continue;
+
+        const uint8_t mode = payload[11];
         const uint32_t now = millis();
         const bool came_online = !dev.online;
         dev.last_seen_ms = now;
         dev.ever_seen = true;
         dev.online = true;
-        bool l=false; int b=0, c=2700; bool f=false; int s=0;
-        bool extra_changed = false;
-        uint8_t mode = raw[i+8];
-        bool alt = (mode==0x10||mode==0x11||mode==0x12||mode==0x13||mode==0x20||mode==0x21||mode==0x32||mode==0x33);
-        if (alt) {
-            l=(mode==0x11||mode==0x13||mode==0x21||mode==0x33);
-            f=(mode!=0x10 && mode!=0x11);
-            b=raw_to_percent(raw[i+11]);
-            c=raw_to_kelvin(raw[i+12]);
-            if (rem >= 16) {
-                const bool reverse_now = (mode & 0x20) != 0;
-                const bool nature_now = raw[i+9] == 0x02;
-                const int timer_now = ((int)raw[i+13] << 8) | (int)raw[i+14];
-                extra_changed = !dev.fan_extra_valid || dev.fan_reverse != reverse_now ||
-                    dev.fan_nature != nature_now || !dev.fan_timer_valid ||
-                    dev.fan_timer_minutes != timer_now;
-                dev.fan_reverse = reverse_now;
-                dev.fan_nature = nature_now;
-                dev.fan_extra_valid = true;
-                dev.fan_timer_minutes = timer_now;
-                dev.fan_timer_valid = true;
-            }
-            s=raw[i+15]+1;
-        } else {
-            if(rem>=8) l=(raw[i+7]&0x01)!=0;
-            if(rem>=13) b=raw_to_percent(raw[i+12]);
-            if(rem>=14) c=raw_to_kelvin(raw[i+13]);
-            if(rem>=17) f=(raw[i+16]&0x01)!=0;
-            if(rem>=18) s=raw[i+17]+1;
-        }
-        if(f&&(s<1||s>6)){int fs=0;if(rem>=16){int t=raw[i+15]+1;if(t>=1&&t<=6)fs=t;}if(fs==0&&rem>=18){int t=raw[i+17]+1;if(t>=1&&t<=6)fs=t;}s=(fs>=1&&fs<=6)?fs:1;}
-        bool lc = dev.update_light(l, b, c); bool fc = dev.update_fan(f, s);
+
+        const bool light_on = (mode & 0x01) != 0;
+        // Empirical HomLux rule retained: 0x10/0x11 mean fan off.
+        const bool fan_on = (mode != 0x10 && mode != 0x11);
+        const int brightness = raw_to_percent(payload[14]);
+        const int color_temp = raw_to_kelvin(payload[15]);
+        const int fan_speed = (int)payload[18] + 1;
+
+        const bool reverse_now = (mode & 0x20) != 0;
+        const bool nature_now = payload[12] == 0x02;
+        const int timer_now = ((int)payload[16] << 8) | (int)payload[17];
+        const bool extra_changed = !dev.fan_extra_valid ||
+            dev.fan_reverse != reverse_now || dev.fan_nature != nature_now ||
+            !dev.fan_timer_valid || dev.fan_timer_minutes != timer_now;
+        dev.fan_reverse = reverse_now;
+        dev.fan_nature = nature_now;
+        dev.fan_extra_valid = true;
+        dev.fan_timer_minutes = timer_now;
+        dev.fan_timer_valid = true;
+
+        const bool light_changed = dev.update_light(light_on, brightness, color_temp);
+        const bool fan_changed = dev.update_fan(fan_on, fan_speed);
         const bool first_report = !dev.state_initialized;
         if (first_report) dev.state_initialized = true;
-        if (lc || fc || extra_changed || first_report || came_online) {
+
+        if (light_changed || fan_changed || extra_changed || first_report || came_online) {
             device_publish_bemfa(dev);
             if (g_sync_callback) g_sync_callback(idx, dev);
             return idx;
         }
         return -1;
-}
-
-static int parse_ble_advertisement(const std::vector<uint8_t>& raw) {
-    if (raw.size() < 20) return -1;
-    // Scan each candidate MAC offset once rather than rescanning the payload per device.
-    for (size_t pos = 2; pos + 6 <= raw.size(); ++pos) {
-        for (int idx = 0; idx < DEVICE_COUNT; ++idx) {
-            if (memcmp(raw.data() + pos, g_devices[idx].mac, 6) != 0) continue;
-            const int parsed = parse_ble_device(raw.data(), raw.size(), idx, pos);
-            if (parsed >= 0) return parsed;
-        }
     }
     return -1;
 }
-
 static bool parse_mqtt_int(const char* text, int& value) {
     if (text == nullptr || *text == '\0') return false;
     char* end = nullptr;
