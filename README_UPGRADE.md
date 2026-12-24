@@ -1,5 +1,7 @@
 # HomLux / Midea fan-light ESPHome upgrade
 
+> ⚠️ 历史参考文档：以下固定延时、独立按钮等描述属于早期版本，当前实现请以 [FIRMWARE_GUIDE.md](FIRMWARE_GUIDE.md) 为准。
+
 This is a **minimal project-based update** for the user's uploaded `esp32-wroom-32e-2-zhuamn-1` ESPHome project, using the official `homlux_mini` source as a protocol reference.
 
 ## Included changes

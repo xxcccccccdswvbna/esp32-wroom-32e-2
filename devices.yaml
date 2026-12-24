@@ -89,6 +89,6 @@ board_overrides:
   - name: "ble-4"
     variant: "WITH-BUTTON"
     with_button: true
-    role: "卧室蓝牙代理覆盖 (有按键, 4键+蓝白LED)"
+    role: "美的控制主节点 + 四按键板 (Mesh 兜底, 4键+蓝白LED)"
   - name: "ble-3"
-    role: "客厅主网关 (无按键)"
+    role: "小米 Mesh 主网关 (外置天线, 无按键)"

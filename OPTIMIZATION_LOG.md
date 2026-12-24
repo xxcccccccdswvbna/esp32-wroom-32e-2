@@ -1,7 +1,7 @@
 # ESP32 BLE 网关优化记录
 
 更新时间：2026-12-23  
-维护分支：`workbuuy`  
+维护分支：`main`（正式发布分支，完整使用与构建说明见 `FIRMWARE_GUIDE.md`）  
 基线提交：`a1887c6117ead63c8d02ca9a6074eb648ae819fc`  
 本次代码版本：`b980018a7934ecf8d2ceeb20e1210e622d82bf1a`  
 CI 构建：[#338](https://github.com/xxcccccccdswvbna/esp32-wroom-32e-2/actions/runs/51262010805)
