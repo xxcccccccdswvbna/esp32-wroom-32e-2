@@ -8,24 +8,23 @@ namespace esphome {
 namespace midea_light {
 
 void MideaLightOutput::sync_from_device(light::LightState *state, bool on, float brightness, float kelvin) {
-  // A BLE report is authoritative. Update the ESPHome frontend state through
-  // LightCall, but suppress the output write it schedules to avoid a BLE loop.
-  // Refresh the comparison baseline from the actual device report. Keep the
-  // guard scoped to perform(): a boolean "next write" can accidentally swallow
-  // the next user slider movement if ESPHome emits no write for an unchanged call.
+  if (state == nullptr) return;
+
+  // BLE is an external state report, never a light-control request.
+  // set_external_state() updates and publishes HA state without scheduling
+  // LightOutput::write_state(), so it cannot echo a BLE command back to the lamp.
   this->last_command_on_ = on;
   this->last_command_brightness_ = std::max(1, std::min(100,
       static_cast<int>(std::lround(brightness * 100.0f))));
   this->last_command_kelvin_ = static_cast<int>(std::lround(kelvin));
   this->have_last_command_state_ = true;
-  this->syncing_from_device_ = true;
-  auto call = state->make_call();
-  call.set_state(on);
-  call.set_brightness(std::max(0.01f, std::min(1.0f, brightness)));
-  call.set_color_temperature(1000000.0f / std::max(1.0f, kelvin));
-  call.set_transition_length(0);
-  call.perform();
-  this->syncing_from_device_ = false;
+
+  light::LightColorValues values = state->remote_values;
+  values.set_color_mode(light::ColorMode::COLOR_TEMPERATURE);
+  values.set_state(on);
+  values.set_brightness(std::max(0.01f, std::min(1.0f, brightness)));
+  values.set_color_temperature_kelvin(std::max(2700.0f, std::min(6500.0f, kelvin)));
+  state->set_external_state(values);
 }
 
 void midea_light_sync_state(light::LightState *state, bool on, float brightness, float kelvin) {
@@ -36,14 +35,14 @@ void midea_light_sync_state(light::LightState *state, bool on, float brightness,
 
 void MideaLightOutput::sync_color_temp_from_device(light::LightState *state, float kelvin) {
   if (state == nullptr) return;
+
+  // Preserve current ON/OFF and brightness; only replace the reported CCT.
   this->last_command_kelvin_ = static_cast<int>(std::lround(kelvin));
   this->have_last_command_state_ = true;
-  this->syncing_from_device_ = true;
-  auto call = state->make_call();
-  call.set_color_temperature(1000000.0f / std::max(1.0f, kelvin));
-  call.set_transition_length(0);
-  call.perform();
-  this->syncing_from_device_ = false;
+  light::LightColorValues values = state->remote_values;
+  values.set_color_mode(light::ColorMode::COLOR_TEMPERATURE);
+  values.set_color_temperature_kelvin(std::max(2700.0f, std::min(6500.0f, kelvin)));
+  state->set_external_state(values);
 }
 
 void midea_light_sync_color_temp(light::LightState *state, float kelvin) {
