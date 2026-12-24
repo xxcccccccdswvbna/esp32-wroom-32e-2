@@ -24,7 +24,10 @@ void MideaLightOutput::sync_from_device(light::LightState *state, bool on, float
   values.set_state(on);
   values.set_brightness(std::max(0.01f, std::min(1.0f, brightness)));
   values.set_color_temperature_kelvin(std::max(2700.0f, std::min(6500.0f, kelvin)));
-  state->set_external_state(values);
+  // Update both frontend snapshots and publish without scheduling an output write.
+  state->remote_values = values;
+  state->current_values = values;
+  state->publish_state();
 }
 
 void midea_light_sync_state(light::LightState *state, bool on, float brightness, float kelvin) {
@@ -42,7 +45,10 @@ void MideaLightOutput::sync_color_temp_from_device(light::LightState *state, flo
   light::LightColorValues values = state->remote_values;
   values.set_color_mode(light::ColorMode::COLOR_TEMPERATURE);
   values.set_color_temperature_kelvin(std::max(2700.0f, std::min(6500.0f, kelvin)));
-  state->set_external_state(values);
+  // Update both frontend snapshots and publish without scheduling an output write.
+  state->remote_values = values;
+  state->current_values = values;
+  state->publish_state();
 }
 
 void midea_light_sync_color_temp(light::LightState *state, float kelvin) {
