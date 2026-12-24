@@ -20,13 +20,8 @@ select:
     id: ${room_id}_scene
     options:
       - "自定义"
-      - "日常"
-      - "休闲"
       - "明亮"
       - "柔和"
-      - "助眠"
-      - "小夜灯"
-      - "延时关"
     optimistic: false
     set_action:
       - lambda: 'midea_light_scene_send(${device_index}, x);'

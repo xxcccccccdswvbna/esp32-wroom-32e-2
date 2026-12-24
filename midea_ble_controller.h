@@ -86,16 +86,13 @@ inline std::string midea_light_brightness_only(const std::string &mac, int pct) 
 inline std::string midea_light_color_temp(const std::string &mac, int kelvin) {
     return midea_build_cmd(mac, {0x55, midea_kelvin_to_val(kelvin)}, 7, 12);
 }
-// HomLux light scene command codes (from idpo/homlux_mini CMD table).
-// The 0x5B scene pair (明亮/柔和) carries the current valid CCT in its 3rd byte
-// so it never sends 0xFF (lamp placeholder) or a stale color temperature.
+// HomLux 0x5B preset brightness commands (from idpo/homlux_mini LIGHT_SCENE_MIX).
+// Only these two presets are supported by the 1302 fan-light model; 0x19..0x1D
+// are ceiling-light-only (on a fan light they control fan speed / nature /
+// direction / timer instead). The 3rd byte carries the current valid CCT so
+// it never sends 0xFF (lamp placeholder) or a stale color temperature.
 inline std::string midea_light_scene(const std::string &mac, const std::string &scene, int current_ct) {
     const uint8_t ct = midea_kelvin_to_val(current_ct);
-    if (scene == "日常") return midea_build_cmd(mac, {0x19}, 2, 4);
-    if (scene == "休闲") return midea_build_cmd(mac, {0x1A}, 2, 4);
-    if (scene == "助眠") return midea_build_cmd(mac, {0x1B}, 2, 4);
-    if (scene == "小夜灯") return midea_build_cmd(mac, {0x1C}, 2, 4);
-    if (scene == "延时关") return midea_build_cmd(mac, {0x1D}, 2, 4);
     if (scene == "明亮") return midea_build_cmd(mac, {0x5B, 0xFF, ct}, 2, 4);
     if (scene == "柔和") return midea_build_cmd(mac, {0x5B, 0x7F, ct}, 2, 4);
     return "";
@@ -413,7 +410,15 @@ static int parse_ble_advertisement(const std::vector<uint8_t>& raw) {
         const bool light_on = (mode & 0x01) != 0;
         // Empirical HomLux rule: mode 0x10 / 0x11 means fan off.
         const bool fan_on = (mode != 0x10 && mode != 0x11);
-        const int brightness = raw_to_percent(payload[14]);
+        // 0x5B preset brightness levels reported by the lamp:
+        // 0xFF = 明亮, 0x70..0x8F = 柔和, everything else = 自定义.
+        const uint8_t brightness_raw = payload[14];
+        const std::string scene_now = (brightness_raw >= 0xF0) ? "明亮"
+                                    : (brightness_raw >= 0x70 && brightness_raw <= 0x8F) ? "柔和"
+                                    : "自定义";
+        const bool scene_changed = dev.scene != scene_now;
+        dev.scene = scene_now;
+        const int brightness = raw_to_percent(brightness_raw);
 
         // 0xFF is a placeholder / "no valid CCT" marker. Never decode it as
         // 6500K and never let it overwrite the last valid color temperature.
@@ -443,7 +448,8 @@ static int parse_ble_advertisement(const std::vector<uint8_t>& raw) {
         const bool first_report = !dev.state_initialized;
         if (first_report) dev.state_initialized = true;
 
-        if (light_changed || fan_changed || color_temp_changed || extra_changed || first_report || came_online) {
+        if (light_changed || fan_changed || color_temp_changed || extra_changed ||
+            scene_changed || first_report || came_online) {
             device_publish_bemfa(dev);
             // If only CCT changed, update only the HA color-temperature field.
             dev.native_sync_ct_only = cct_report_valid && color_temp_changed &&
