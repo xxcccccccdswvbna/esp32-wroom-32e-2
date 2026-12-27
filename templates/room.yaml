@@ -22,6 +22,7 @@ select:
       - "自定义"
       - "明亮"
       - "柔和"
+      - "夜灯"
     optimistic: false
     set_action:
       - lambda: 'midea_light_scene_send(${device_index}, x);'

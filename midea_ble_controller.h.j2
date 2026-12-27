@@ -87,14 +87,17 @@ inline std::string midea_light_color_temp(const std::string &mac, int kelvin) {
     return midea_build_cmd(mac, {0x55, midea_kelvin_to_val(kelvin)}, 7, 12);
 }
 // HomLux 0x5B preset brightness commands (from idpo/homlux_mini LIGHT_SCENE_MIX).
-// Only these two presets are supported by the 1302 fan-light model; 0x19..0x1D
-// are ceiling-light-only (on a fan light they control fan speed / nature /
-// direction / timer instead). The 3rd byte carries the current valid CCT so
+// 1302 fan-light model supports 0x5B brightness+CCT only; 0x19..0x1D are
+// ceiling-light-only (on a fan light they control fan speed / nature /
+// direction / timer instead, so 0x1C "night lamp" is NEVER sent here).
+// "夜灯" is a derived 10% low-brightness preset (0x1A) on the same 0x5B
+// channel, verified on real 1302 lamps; 3rd byte carries current valid CCT so
 // it never sends 0xFF (lamp placeholder) or a stale color temperature.
 inline std::string midea_light_scene(const std::string &mac, const std::string &scene, int current_ct) {
     const uint8_t ct = midea_kelvin_to_val(current_ct);
     if (scene == "明亮") return midea_build_cmd(mac, {0x5B, 0xFF, ct}, 2, 4);
     if (scene == "柔和") return midea_build_cmd(mac, {0x5B, 0x7F, ct}, 2, 4);
+    if (scene == "夜灯") return midea_build_cmd(mac, {0x5B, 0x1A, ct}, 2, 4);
     return "";
 }
 
@@ -433,9 +436,10 @@ static int parse_ble_device(const uint8_t* raw, size_t sz, int idx, size_t i) {
     if (has_brightness) {
         brightness = raw_to_percent(brightness_raw);
         // 0x5B preset brightness levels reported by the lamp:
-        // 0xF0..0xFF = 明亮, 0x70..0x8F = 柔和, everything else = 自定义.
+        // 0xF0..0xFF = 明亮, 0x70..0x8F = 柔和, 0x10..0x2F = 夜灯 (~6-18%), else 自定义.
         const std::string scene_now = (brightness_raw >= 0xF0) ? "明亮"
                                     : (brightness_raw >= 0x70 && brightness_raw <= 0x8F) ? "柔和"
+                                    : (brightness_raw >= 0x10 && brightness_raw <= 0x2F) ? "夜灯"
                                     : "自定义";
         extra_changed = extra_changed || dev.scene != scene_now;
         dev.scene = scene_now;
