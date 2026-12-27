@@ -86,18 +86,20 @@ inline std::string midea_light_brightness_only(const std::string &mac, int pct) 
 inline std::string midea_light_color_temp(const std::string &mac, int kelvin) {
     return midea_build_cmd(mac, {0x55, midea_kelvin_to_val(kelvin)}, 7, 12);
 }
-// HomLux 0x5B preset brightness commands (from idpo/homlux_mini LIGHT_SCENE_MIX).
+// HomLux 0x5B preset brightness+CCT commands (from idpo/homlux_mini LIGHT_SCENE_MIX).
 // 1302 fan-light model supports 0x5B brightness+CCT only; 0x19..0x1D are
 // ceiling-light-only (on a fan light they control fan speed / nature /
 // direction / timer instead, so 0x1C "night lamp" is NEVER sent here).
-// "夜灯" is a derived 10% low-brightness preset (0x1A) on the same 0x5B
-// channel, verified on real 1302 lamps; 3rd byte carries current valid CCT so
-// it never sends 0xFF (lamp placeholder) or a stale color temperature.
+// Each preset is a single 0x5B frame that sets BOTH brightness and color
+// temperature at once (verified on real 1302 lamps):
+//   明亮: 100% + 6500K (0xFE, never 0xFF placeholder)
+//   柔和:  49% + 4600K
+//   夜灯:  10% + 2700K
 inline std::string midea_light_scene(const std::string &mac, const std::string &scene, int current_ct) {
-    const uint8_t ct = midea_kelvin_to_val(current_ct);
-    if (scene == "明亮") return midea_build_cmd(mac, {0x5B, 0xFF, ct}, 2, 4);
-    if (scene == "柔和") return midea_build_cmd(mac, {0x5B, 0x7F, ct}, 2, 4);
-    if (scene == "夜灯") return midea_build_cmd(mac, {0x5B, 0x1A, ct}, 2, 4);
+    (void) current_ct;  // presets now carry fixed CCT; no stale color temperature
+    if (scene == "明亮") return midea_build_cmd(mac, {0x5B, 0xFF, 0xFE}, 2, 4);
+    if (scene == "柔和") return midea_build_cmd(mac, {0x5B, 0x7F, 0x7F}, 2, 4);
+    if (scene == "夜灯") return midea_build_cmd(mac, {0x5B, 0x1A, 0x00}, 2, 4);
     return "";
 }
 
