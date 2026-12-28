@@ -13,17 +13,13 @@ enum class Protocol : uint8_t { kXiaomiMesh, kMideaBle };
 enum class Source : uint8_t { kHomeAssistant, kLocalWeb, kBemfa, kPhysicalKey, kInternal };
 enum class Availability : uint8_t { kUnknown, kOnline, kOffline };
 
-struct Capabilities {
-  bool light{false};
-  bool brightness{false};
-  bool color_temp{false};
-  bool fan{false};
-  bool fan_reverse{false};
-  bool nature_wind{false};
-  bool eco_wind{false};
-  bool timer{false};
-  bool scene{false};
+// Capability bitmask: 2 bytes per model instead of 9 bools (RAM-tight ESP32).
+enum Capability : uint16_t {
+  kCapLight = 1 << 0, kCapBrightness = 1 << 1, kCapColorTemp = 1 << 2,
+  kCapFan = 1 << 3, kCapFanReverse = 1 << 4, kCapNatureWind = 1 << 5,
+  kCapEcoWind = 1 << 6, kCapTimer = 1 << 7, kCapScene = 1 << 8,
 };
+using Capabilities = uint16_t;
 
 struct Model {
   const char *id;        // e.g. "fan_light_v1"
@@ -79,16 +75,16 @@ inline uint8_t default_priority(CommandKind kind) {
   return 3;
 }
 
-inline bool capability_allows(const Capabilities &c, CommandKind kind) {
+inline bool capability_allows(Capabilities c, CommandKind kind) {
   switch (kind) {
-    case CommandKind::kPower: return c.light || c.fan;
-    case CommandKind::kBrightness: return c.brightness;
-    case CommandKind::kColorTemp: return c.color_temp;
-    case CommandKind::kFanSpeed: return c.fan;
-    case CommandKind::kFanReverse: return c.fan_reverse;
-    case CommandKind::kWindMode: return c.nature_wind || c.eco_wind;
-    case CommandKind::kTimer: return c.timer;
-    case CommandKind::kScene: return c.scene;
+    case CommandKind::kPower: return c & (kCapLight | kCapFan);
+    case CommandKind::kBrightness: return c & kCapBrightness;
+    case CommandKind::kColorTemp: return c & kCapColorTemp;
+    case CommandKind::kFanSpeed: return c & kCapFan;
+    case CommandKind::kFanReverse: return c & kCapFanReverse;
+    case CommandKind::kWindMode: return c & (kCapNatureWind | kCapEcoWind);
+    case CommandKind::kTimer: return c & kCapTimer;
+    case CommandKind::kScene: return c & kCapScene;
   }
   return false;
 }
@@ -132,8 +128,8 @@ class Registry {
       case CommandKind::kFanReverse: d->desired.fan_reverse = cmd.value != 0; break;
       case CommandKind::kWindMode:
         if (cmd.value < 0 || cmd.value > 2) return false;
-        if (cmd.value == 1 && !d->model->caps.nature_wind) return false;
-        if (cmd.value == 2 && !d->model->caps.eco_wind) return false;
+        if (cmd.value == 1 && !(d->model->caps & kCapNatureWind)) return false;
+        if (cmd.value == 2 && !(d->model->caps & kCapEcoWind)) return false;
         d->desired.wind_mode = static_cast<uint8_t>(cmd.value); break;
       case CommandKind::kTimer:
       case CommandKind::kScene: break;  // transient, no persistent desired field

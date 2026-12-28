@@ -7,9 +7,9 @@ using namespace unified_gateway;
 
 int main() {
   static const Model kFanV1{"fan_light_v1", Protocol::kMideaBle,
-                            {true, true, true, true, true, true, false, true, true}};
+                            kCapLight|kCapBrightness|kCapColorTemp|kCapFan|kCapFanReverse|kCapNatureWind|kCapTimer|kCapScene};
   static const Model kMeshLight{"mesh_light", Protocol::kXiaomiMesh,
-                                {true, true, true, false, false, false, false, false, false}};
+                                kCapLight|kCapBrightness|kCapColorTemp};
   Registry<4> reg;
   assert(reg.add({"midea_bedroom_01", "主卧风扇灯", "bedroom", &kFanV1, 0xAABBCCDDEEFFULL}));
   assert(reg.add({"midea_living_01", "客厅风扇灯", "living_room", &kFanV1, 0x112233445566ULL}));
