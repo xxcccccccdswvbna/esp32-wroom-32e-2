@@ -321,6 +321,9 @@ mqtt:
   client_id: !secret mqtt_client_id
   keepalive: 30s
   discovery: false
+  # 巴法云只用显式 topic 发布/订阅；空 topic_prefix 关闭 ESPHome 默认实体
+  # topic，避免中文实体名 sanitize 后 object_id 冲突，也省 Flash/RAM。
+  topic_prefix: 
   birth_message:
   will_message:
   on_connect:

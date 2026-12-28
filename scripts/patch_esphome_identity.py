@@ -14,6 +14,14 @@ import esphome
 path = Path(esphome.__file__).parent / "core" / "entity_helpers.py"
 source = path.read_text(encoding="utf-8")
 
+# ESPHome >= 2026.12 hashes the raw (Chinese) entity name for the entity key
+# and only uses sanitized object_id for MQTT/Prometheus topic conflict checks.
+# With mqtt topic_prefix: "" + discovery: false those checks do not apply, so
+# no patch is needed and HA entity identity stays exactly as upstream derives.
+if "fnv1_hash_name(base_name)" in source and "validate_no_object_id_conflicts" in source:
+    print("ESPHome >=2026.12 raw-name identity: patch not needed")
+    raise SystemExit(0)
+
 old_hash = "    object_id_hash = fnv1_hash_object_id(entity_name) if entity_name else 0"
 new_hash = """    # Keep the visible Chinese name intact, but derive identity from the
     # explicit stable ASCII YAML id. ASCII-named entities retain old behavior.
