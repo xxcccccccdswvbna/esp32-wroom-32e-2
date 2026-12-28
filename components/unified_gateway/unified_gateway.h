@@ -164,4 +164,44 @@ class Registry {
   size_t count_{0};
 };
 
+// Single command channel for HA / local Web / Bemfa / physical keys.
+// Fixed-size ring queue, priority-aware dequeue, no heap, no extra task:
+// the ESPHome main loop drains it. Full queue drops lowest priority first.
+template <size_t kQueueCapacity = 16>
+class Dispatcher {
+ public:
+  using Handler = bool (*)(const Command &, void *);
+  void set_handler(Handler h, void *ctx) { handler_ = h; ctx_ = ctx; }
+  bool submit(const Command &cmd) {
+    if (count_ >= kQueueCapacity) {
+      // Evict the lowest-priority queued command if the new one outranks it.
+      size_t worst = 0;
+      for (size_t i = 1; i < count_; i++)
+        if (queue_[i].priority > queue_[worst].priority) worst = i;
+      if (cmd.priority >= queue_[worst].priority) return false;
+      queue_[worst] = cmd;
+      return true;
+    }
+    queue_[count_++] = cmd;
+    return true;
+  }
+  // Drain one highest-priority command per call (bounded loop time).
+  bool dispatch_one() {
+    if (count_ == 0 || handler_ == nullptr) return false;
+    size_t best = 0;
+    for (size_t i = 1; i < count_; i++)
+      if (queue_[i].priority < queue_[best].priority) best = i;
+    Command cmd = queue_[best];
+    queue_[best] = queue_[--count_];
+    return handler_(cmd, ctx_);
+  }
+  size_t pending() const { return count_; }
+
+ private:
+  Command queue_[kQueueCapacity]{};
+  size_t count_{0};
+  Handler handler_{nullptr};
+  void *ctx_{nullptr};
+};
+
 }  // namespace unified_gateway

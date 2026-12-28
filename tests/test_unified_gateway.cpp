@@ -40,6 +40,17 @@ int main() {
   assert(d->availability == Availability::kOffline);
   assert(default_priority(CommandKind::kPower) < default_priority(CommandKind::kBrightness));
 
+  // Dispatcher: power outranks brightness; full queue evicts lowest priority.
+  static Command seen[4];
+  static int seen_n = 0;
+  Dispatcher<2> disp;
+  disp.set_handler([](const Command &c, void *) { seen[seen_n++] = c; return true; }, nullptr);
+  assert(disp.submit({"midea_kkt", CommandKind::kBrightness, 50, Source::kLocalWeb, 2}));
+  assert(disp.submit({"midea_kkt", CommandKind::kColorTemp, 3000, Source::kBemfa, 2}));
+  assert(disp.submit({"midea_kkt", CommandKind::kPower, 0, Source::kHomeAssistant, 0}));
+  assert(disp.pending() == 2);
+  assert(disp.dispatch_one() && seen[0].kind == CommandKind::kPower);
+
   std::printf("unified_gateway host test: OK (%zu devices)\n", reg.count());
   return 0;
 }
