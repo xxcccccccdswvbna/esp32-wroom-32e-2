@@ -2,7 +2,7 @@ name: Build and Release
 
 on:
   push:
-    branches: [esp-idf]
+    branches: [refactor/unified-gateway]
     # 说明文档、README 和工作流自身变更不触发固件构建。
     # 至少有一个非忽略文件变更时才会启动 push 构建。
     paths-ignore:
@@ -98,104 +98,3 @@ jobs:
           BUILD_TIME="$(TZ=Asia/Shanghai date +'%Y-%m-%d %H:%M:%S 北京时间 (UTC+8)')"
           BUILD_VERSION="v${{ github.run_number }}"
           test -f "${{ matrix.config }}"
-          sed -i "s|build_time: .*|build_time: \"$BUILD_TIME\"|" "${{ matrix.config }}"
-          sed -i "s|comment: .*|comment: \"\${project_name} - \${variant_name} - Version: $BUILD_VERSION - Build: $BUILD_TIME\"|" "${{ matrix.config }}"
-
-      - name: Patch ESPHome Chinese entity identity
-        run: python scripts/patch_esphome_identity.py
-
-      - name: Compile ESPHome firmware
-        run: esphome compile ${{ matrix.config }}
-
-      - name: Verify firmware output
-        shell: bash
-        run: |
-          set -euo pipefail
-          BIN=".esphome/build/${{ matrix.device }}/.pioenvs/${{ matrix.device }}/firmware.bin"
-          test -s "$BIN" || { echo "ERROR: firmware.bin missing or empty: $BIN"; exit 1; }
-          echo "Firmware size: $(stat -c%s "$BIN") bytes"
-
-      - name: Collect firmware
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p out
-          BUILD_DIR=".esphome/build/${{ matrix.device }}/.pioenvs/${{ matrix.device }}"
-          OTA="${{ matrix.label }}-r${{ github.run_number }}.bin"
-          FACTORY="${{ matrix.label }}-r${{ github.run_number }}.factory.bin"
-          cp "$BUILD_DIR/firmware.bin" "out/$OTA"
-          if [ -s "$BUILD_DIR/firmware.factory.bin" ]; then
-            cp "$BUILD_DIR/firmware.factory.bin" "out/$FACTORY"
-          else
-            echo "NOTICE: firmware.factory.bin was not produced by ESPHome."
-          fi
-          ls -lh out/
-
-      - name: Upload firmware artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: firmware-${{ matrix.label }}
-          path: out/
-          if-no-files-found: error
-
-  # 阶段 3：全部板型成功后创建该分支自己的 Release
-  release:
-    needs: [prepare, build]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Download all firmware
-        uses: actions/download-artifact@v4
-        with:
-          path: out
-          merge-multiple: true
-          pattern: firmware-*
-
-      - name: Download release notes
-        uses: actions/download-artifact@v4
-        with:
-          name: release-notes
-          path: notes
-
-      - name: Generate branch-scoped tag
-        id: version
-        shell: bash
-        run: |
-          set -euo pipefail
-          TAG="${{ github.ref_name }}-v${{ github.run_number }}-$(TZ=Asia/Shanghai date +'%Y.%m%d.%H%M')"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "Release tag: $TAG"
-
-      - name: Assemble release body
-        shell: bash
-        env:
-          RELEASE_BRANCH: ${{ github.ref_name }}
-          RELEASE_COMMIT: ${{ github.sha }}
-          RUN_NUMBER: ${{ github.run_number }}
-        run: |
-          set -euo pipefail
-          cat notes/release_body.md > RELEASE_BODY.md
-          BUILD_TIME="$(TZ=Asia/Shanghai date +'%Y-%m-%d %H:%M:%S 北京时间 (UTC+8)')"
-          {
-            printf '\n### 发布信息\n\n'
-            printf '| 项目 | 信息 |\n|---|---|\n'
-            printf '| 分支 | `%s` |\n' "$RELEASE_BRANCH"
-            printf '| Commit | `%s` |\n' "$RELEASE_COMMIT"
-            printf '| 构建编号 | `%s` |\n' "$RUN_NUMBER"
-            printf '| 构建时间 | %s |\n' "$BUILD_TIME"
-            printf '\n> `.bin`：OTA 在线升级；`.factory.bin`：首次 USB/串口烧录（仅在本次实际生成时提供）。\n'
-          } >> RELEASE_BODY.md
-          test -n "$(find out -maxdepth 1 -type f -name '*.bin' -print -quit)"
-
-      - name: Create branch-specific GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          name: "${{ github.ref_name }} | ${{ github.ref_name == 'main' && '正式版' || github.ref_name == 'workbuuy' && '稳定版' || 'ESP-IDF 预发布版' }} | ${{ steps.version.outputs.tag }}"
-          body_path: RELEASE_BODY.md
-          draft: false
-          prerelease: ${{ github.ref_name == 'esp-idf' }}
-          generate_release_notes: true
-          files: |
-            out/*.bin
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
