@@ -287,6 +287,19 @@ def main():
         print(f"  generated {board['output']}  (name={board['name']}, friendly={board['friendly_name']}, "
               f"src_addr={board['src_addr']}, button={board['with_button']}, role={board.get('role','')})")
 
+    # 3.5) 统一设备注册表 (refactor): 增减风扇/小米灯只改 devices.yaml 条目
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        'gen_unified_registry', 'scripts/gen_unified_registry.py')
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    argv_backup = sys.argv
+    sys.argv = ['gen_unified_registry.py', 'devices.yaml', 'unified_devices.h']
+    try:
+        mod.main()
+    finally:
+        sys.argv = argv_backup
+
     # 4) 本地生成全部板时, 顺手产出固件清单供人工核对
     if only is None:
         write_manifest(boards, devices, mesh)
