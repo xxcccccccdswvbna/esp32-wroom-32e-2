@@ -1,0 +1,171 @@
+#pragma once
+// Unified gateway core (refactor/unified-gateway, stage 2 skeleton).
+// Device / model / protocol separation with fixed-capacity storage:
+// no heap growth per device, no task per device, ESP32 4MB/no-PSRAM friendly.
+// Header-only and framework-free so it can be host-tested and later wired
+// into ESPHome components without dragging Arduino/ESP-IDF headers in.
+#include <cstdint>
+#include <cstring>
+
+namespace unified_gateway {
+
+enum class Protocol : uint8_t { kXiaomiMesh, kMideaBle };
+enum class Source : uint8_t { kHomeAssistant, kLocalWeb, kBemfa, kPhysicalKey, kInternal };
+enum class Availability : uint8_t { kUnknown, kOnline, kOffline };
+
+struct Capabilities {
+  bool light{false};
+  bool brightness{false};
+  bool color_temp{false};
+  bool fan{false};
+  bool fan_reverse{false};
+  bool nature_wind{false};
+  bool eco_wind{false};
+  bool timer{false};
+  bool scene{false};
+};
+
+struct Model {
+  const char *id;        // e.g. "fan_light_v1"
+  Protocol protocol;
+  Capabilities caps;
+};
+
+struct DeviceState {
+  bool has_reported{false};  // false => reported is unknown, never fake it
+  bool power{false};
+  uint8_t brightness_pct{0};   // 0..100
+  uint16_t kelvin{0};          // 2700..6500
+  uint8_t fan_speed{0};        // 0..6
+  bool fan_reverse{false};
+  uint8_t wind_mode{0};        // 0 normal, 1 nature, 2 eco
+  uint32_t reported_ms{0};
+};
+
+struct Device {
+  const char *id;       // stable unique id, e.g. "midea_bedroom_01"
+  const char *name;
+  const char *room;
+  const Model *model;
+  uint64_t address;     // Midea MAC (48-bit) or Xiaomi unicast addr
+  DeviceState desired;
+  DeviceState reported;
+  Availability availability{Availability::kUnknown};
+};
+
+enum class CommandKind : uint8_t {
+  kPower, kBrightness, kColorTemp, kFanSpeed, kFanReverse, kWindMode, kTimer, kScene
+};
+
+struct Command {
+  const char *device_id;
+  CommandKind kind;
+  int32_t value;
+  Source source;
+  uint8_t priority;  // 0 highest (power), larger = lower
+};
+
+inline uint8_t default_priority(CommandKind kind) {
+  switch (kind) {
+    case CommandKind::kPower: return 0;
+    case CommandKind::kFanSpeed:
+    case CommandKind::kWindMode:
+    case CommandKind::kFanReverse: return 1;
+    case CommandKind::kBrightness:
+    case CommandKind::kColorTemp:
+    case CommandKind::kScene: return 2;
+    case CommandKind::kTimer: return 3;
+  }
+  return 3;
+}
+
+inline bool capability_allows(const Capabilities &c, CommandKind kind) {
+  switch (kind) {
+    case CommandKind::kPower: return c.light || c.fan;
+    case CommandKind::kBrightness: return c.brightness;
+    case CommandKind::kColorTemp: return c.color_temp;
+    case CommandKind::kFanSpeed: return c.fan;
+    case CommandKind::kFanReverse: return c.fan_reverse;
+    case CommandKind::kWindMode: return c.nature_wind || c.eco_wind;
+    case CommandKind::kTimer: return c.timer;
+    case CommandKind::kScene: return c.scene;
+  }
+  return false;
+}
+
+// Fixed-capacity registry: capacity is a compile-time budget, not a device
+// count baked into logic. Raise it only with measured RAM/Flash headroom.
+template <size_t kCapacity = 32>
+class Registry {
+ public:
+  bool add(const Device &device) {
+    if (device.id == nullptr || device.model == nullptr || count_ >= kCapacity) return false;
+    if (find(device.id) != nullptr) return false;  // duplicate id
+    devices_[count_++] = device;
+    return true;
+  }
+  Device *find(const char *id) {
+    if (id == nullptr) return nullptr;
+    for (size_t i = 0; i < count_; i++)
+      if (std::strcmp(devices_[i].id, id) == 0) return &devices_[i];
+    return nullptr;
+  }
+  size_t count() const { return count_; }
+  Device *at(size_t i) { return i < count_ ? &devices_[i] : nullptr; }
+
+  // Record a command as desired state only. Reported state changes solely
+  // via report() from real device feedback.
+  bool apply_desired(const Command &cmd) {
+    Device *d = find(cmd.device_id);
+    if (d == nullptr || !capability_allows(d->model->caps, cmd.kind)) return false;
+    switch (cmd.kind) {
+      case CommandKind::kPower: d->desired.power = cmd.value != 0; break;
+      case CommandKind::kBrightness:
+        if (cmd.value < 0 || cmd.value > 100) return false;
+        d->desired.brightness_pct = static_cast<uint8_t>(cmd.value); break;
+      case CommandKind::kColorTemp:
+        if (cmd.value < 2700 || cmd.value > 6500) return false;
+        d->desired.kelvin = static_cast<uint16_t>(cmd.value); break;
+      case CommandKind::kFanSpeed:
+        if (cmd.value < 0 || cmd.value > 6) return false;
+        d->desired.fan_speed = static_cast<uint8_t>(cmd.value); break;
+      case CommandKind::kFanReverse: d->desired.fan_reverse = cmd.value != 0; break;
+      case CommandKind::kWindMode:
+        if (cmd.value < 0 || cmd.value > 2) return false;
+        if (cmd.value == 1 && !d->model->caps.nature_wind) return false;
+        if (cmd.value == 2 && !d->model->caps.eco_wind) return false;
+        d->desired.wind_mode = static_cast<uint8_t>(cmd.value); break;
+      case CommandKind::kTimer:
+      case CommandKind::kScene: break;  // transient, no persistent desired field
+    }
+    return true;
+  }
+
+  bool report(const char *id, const DeviceState &state, uint32_t now_ms) {
+    Device *d = find(id);
+    if (d == nullptr) return false;
+    d->reported = state;
+    d->reported.has_reported = true;
+    d->reported.reported_ms = now_ms;
+    d->availability = Availability::kOnline;
+    return true;
+  }
+
+  // 60s without real feedback => offline/unknown, matching current firmware.
+  void tick_availability(uint32_t now_ms, uint32_t timeout_ms = 60000) {
+    for (size_t i = 0; i < count_; i++) {
+      Device &d = devices_[i];
+      if (!d.reported.has_reported) {
+        d.availability = Availability::kUnknown;
+      } else if (now_ms - d.reported.reported_ms > timeout_ms) {
+        d.availability = Availability::kOffline;
+      }
+    }
+  }
+
+ private:
+  Device devices_[kCapacity]{};
+  size_t count_{0};
+};
+
+}  // namespace unified_gateway
