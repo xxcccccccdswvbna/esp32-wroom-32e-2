@@ -239,6 +239,7 @@ def main():
         'components/ble_tx/ble_tx.cpp',
         'components/ble_tx/ble_tx.h',
         'components/unified_gateway/unified_gateway.h',
+        'components/unified_gateway/midea_models.h',
         'scripts/gen_unified_registry.py',
     )
     missing_files = [p for p in required_files if not os.path.isfile(p)]
@@ -291,6 +292,8 @@ def main():
     import shutil
     shutil.copyfile('components/unified_gateway/unified_gateway.h',
                     'unified_gateway.h')
+    shutil.copyfile('components/unified_gateway/midea_models.h',
+                    'midea_models.h')
 
     # 3.6) 统一设备注册表 (refactor): 增减风扇/小米灯只改 devices.yaml 条目
     import importlib.util

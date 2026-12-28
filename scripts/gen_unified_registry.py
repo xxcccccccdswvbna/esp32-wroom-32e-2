@@ -25,7 +25,7 @@ def main():
     fans = data.get("devices") or []
     lights = (data.get("mesh") or {}).get("lights") or []
 
-    ids, topics, addrs = set(), set(), set()
+    ids, topics, addrs, macs = set(), set(), set(), set()
     rows = []
     for d in fans:
         model = d.get("model", "fan_light_v1")
@@ -41,7 +41,16 @@ def main():
             if t in topics:
                 raise SystemExit(f"[ERROR] 巴法云 topic 重复: {t}")
             topics.add(t)
-        rows.append((f"midea_{d['id']}", d["name"], d.get("room", d["id"]), model, 0))
+        mac = str(d.get("mac") or "").replace(":", "").replace("-", "")
+        addr = 0
+        if mac:
+            if len(mac) != 12 or any(c not in "0123456789abcdefABCDEF" for c in mac):
+                raise SystemExit(f"[ERROR] 美的设备 {d['id']} mac 格式错误")
+            if mac.upper() in macs:
+                raise SystemExit(f"[ERROR] 美的设备 mac 重复: {d['id']}")
+            macs.add(mac.upper())
+            addr = int(mac, 16)
+        rows.append((f"midea_{d['id']}", d["name"], d.get("room", d["id"]), model, addr))
     for i, l in enumerate(lights):
         addr = int(l["addr"])
         if addr in addrs:
@@ -56,8 +65,11 @@ def main():
            '#include "unified_gateway.h"', '#include <functional>', "",
            "namespace unified_gateway {", ""]
     for m in used:
-        proto, caps = MODELS[m]
-        out.append(f'inline constexpr Model kModel_{m}{{"{m}", Protocol::{proto}, {caps}}};')
+        if m.startswith("fan_light"):
+            out.append(f"inline constexpr const Model &kModel_{m} = midea_models::k{''.join(w.capitalize() for w in m.split('_'))};")
+        else:
+            proto, caps = MODELS[m]
+            out.append(f'inline constexpr Model kModel_{m}{{"{m}", Protocol::{proto}, {caps}}};')
     out += ["", f"inline constexpr size_t kMideaCount = {len(fans)};",
             f"inline constexpr size_t kMeshCount = {len(lights)};",
             f"inline constexpr size_t kDeviceCount = {len(rows)};",
