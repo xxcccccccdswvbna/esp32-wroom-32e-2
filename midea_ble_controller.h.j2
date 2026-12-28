@@ -10,6 +10,7 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include "unified_devices.h"
 
 // ================================================================
 //                    实体同步回调
@@ -266,6 +267,17 @@ static void ble_queue_add(const std::string& hex) {
 void midea_light_set_state(int idx, bool on, int brightness, int kelvin,
                            bool brightness_changed, bool color_temp_changed) {
     if (idx < 0 || idx >= DEVICE_COUNT) return;
+    // Unified channel: HA native light + local Web share this entry.
+    if (!unified_gateway::run_midea(idx, unified_gateway::CommandKind::kPower, on ? 1 : 0,
+            unified_gateway::Source::kHomeAssistant, [] { return true; })) return;
+    if (on && brightness_changed &&
+        !unified_gateway::run_midea(idx, unified_gateway::CommandKind::kBrightness,
+            std::max(1, std::min(100, brightness)),
+            unified_gateway::Source::kHomeAssistant, [] { return true; })) return;
+    if (on && color_temp_changed &&
+        !unified_gateway::run_midea(idx, unified_gateway::CommandKind::kColorTemp,
+            std::max(2700, std::min(6500, kelvin)),
+            unified_gateway::Source::kHomeAssistant, [] { return true; })) return;
     MideaDevice& dev = g_devices[idx];
     brightness = std::max(1, std::min(100, brightness));
     kelvin = std::max(2700, std::min(6500, kelvin));
@@ -301,6 +313,12 @@ void midea_fan_set_state(int idx, bool on, int speed,
                          bool direction_changed, bool reverse,
                          bool nature_changed, bool nature) {
     if (idx < 0 || idx >= DEVICE_COUNT) return;
+    if (!unified_gateway::run_midea(idx, unified_gateway::CommandKind::kFanSpeed,
+            on ? std::max(1, std::min(6, speed)) : 0,
+            unified_gateway::Source::kHomeAssistant, [] { return true; })) return;
+    if (nature_changed && nature &&
+        !unified_gateway::run_midea(idx, unified_gateway::CommandKind::kWindMode, 1,
+            unified_gateway::Source::kHomeAssistant, [] { return true; })) return;
     MideaDevice& dev = g_devices[idx];
     int spd = std::max(1, std::min(6, speed));
     if (on) {
@@ -317,6 +335,8 @@ void midea_fan_set_state(int idx, bool on, int speed,
 // Native HA light-scene select dispatcher.
 static void midea_light_scene_send(int idx, const std::string &scene) {
     if (idx < 0 || idx >= DEVICE_COUNT || scene == "自定义") return;
+    if (!unified_gateway::run_midea(idx, unified_gateway::CommandKind::kScene, 0,
+            unified_gateway::Source::kHomeAssistant, [] { return true; })) return;
     MideaDevice &dev = g_devices[idx];
     std::string cmd = midea_light_scene(dev.mac_str(), scene, dev.effective_color_temp());
     if (!cmd.empty()) ble_queue_add(cmd);
@@ -365,6 +385,7 @@ static void tick_bemfa_publish() {
 
 static void tick_device_presence() {
     const uint32_t now = esphome::millis();
+    unified_gateway::tick_availability(now);
     for (int i = 0; i < DEVICE_COUNT; ++i) {
         MideaDevice& dev = g_devices[i];
         if (dev.online && (uint32_t) (now - dev.last_seen_ms) >= 60000U) {
@@ -464,6 +485,16 @@ static int parse_ble_device(const uint8_t* raw, size_t sz, int idx, size_t i) {
     if (cct_report_valid) dev.confirm_color_temp(color_temp);
     const bool light_changed = dev.update_light(light_on, brightness, dev.color_temp);
     const bool fan_changed = dev.update_fan(fan_on, fan_speed);
+    {
+        unified_gateway::DeviceState reported{};
+        reported.power = light_on;
+        reported.brightness_pct = (uint8_t) std::max(0, std::min(100, brightness));
+        reported.kelvin = (uint16_t) dev.color_temp;
+        reported.fan_speed = (uint8_t) std::max(0, std::min(6, fan_speed));
+        reported.fan_reverse = dev.fan_reverse;
+        reported.wind_mode = dev.fan_nature ? 1 : 0;
+        unified_gateway::report_midea(idx, reported, now);
+    }
     const bool first_report = !dev.state_initialized;
     if (first_report) dev.state_initialized = true;
 
@@ -505,6 +536,18 @@ static bool parse_mqtt_int(const char* text, int& value) {
 
 static void handle_light_mqtt(int idx, const std::string& p) {
     if (idx < 0 || idx >= DEVICE_COUNT) return;
+    // Unified channel validation; payload parsing/behaviour below unchanged.
+    if (p == "on" || p == "off") {
+        if (!unified_gateway::run_midea(idx, unified_gateway::CommandKind::kPower,
+                p == "on" ? 1 : 0, unified_gateway::Source::kBemfa,
+                [] { return true; })) return;
+    } else if (p.rfind("on#", 0) == 0) {
+        int v = 0;
+        const size_t hash = p.find('#', 3);
+        if (!parse_mqtt_int(p.substr(3, hash == std::string::npos ? hash : hash - 3).c_str(), v) ||
+            !unified_gateway::run_midea(idx, unified_gateway::CommandKind::kBrightness, v,
+                unified_gateway::Source::kBemfa, [] { return true; })) return;
+    }
     MideaDevice& dev = g_devices[idx];
     if (p == "on") {
         dev.light_on = true;
@@ -543,6 +586,21 @@ static void handle_light_mqtt(int idx, const std::string& p) {
 
 static void handle_fan_mqtt(int idx, const std::string& p) {
     if (idx < 0 || idx >= DEVICE_COUNT) return;
+    if (p == "reverse") {
+        if (!unified_gateway::run_midea(idx, unified_gateway::CommandKind::kFanReverse, 1,
+                unified_gateway::Source::kBemfa, [] { return true; })) return;
+    } else if (p == "nature") {
+        if (!unified_gateway::run_midea(idx, unified_gateway::CommandKind::kWindMode, 1,
+                unified_gateway::Source::kBemfa, [] { return true; })) return;
+    } else if (p == "on" || p == "off" || p.rfind("speed#", 0) == 0 ||
+               p.rfind("on#", 0) == 0) {
+        if (!unified_gateway::run_midea(idx, unified_gateway::CommandKind::kFanSpeed,
+                p == "off" ? 0 : 1, unified_gateway::Source::kBemfa,
+                [] { return true; })) return;
+    } else if (p.rfind("timer#", 0) == 0) {
+        if (!unified_gateway::run_midea(idx, unified_gateway::CommandKind::kTimer, 0,
+                unified_gateway::Source::kBemfa, [] { return true; })) return;
+    }
     MideaDevice& dev = g_devices[idx];
     int value = 0;
     if (p == "on") {

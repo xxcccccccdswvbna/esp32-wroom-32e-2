@@ -15,6 +15,8 @@ esphome:
   friendly_name: "${friendly_name}"
   comment: "${project_name} - ${variant_name} - Build: ${build_time}"
   includes:
+    - unified_gateway.h
+    - unified_devices.h
     - midea_ble_controller.h
     - xiaomi_mesh.h
     - mesh_devices.h
@@ -132,7 +134,11 @@ api:
       then:
         - lambda: |-
             if (room < 0 || room >= DEVICE_COUNT) return;
-            ble_queue_add(is_on ? g_devices[room].cmd_light_on() : g_devices[room].cmd_light_off());
+            unified_gateway::run_midea(room, unified_gateway::CommandKind::kPower, is_on ? 1 : 0,
+                unified_gateway::Source::kHomeAssistant, [&] {
+                  ble_queue_add(is_on ? g_devices[room].cmd_light_on() : g_devices[room].cmd_light_off());
+                  return true;
+                });
     - service: midea_brightness
       variables: { room: int, pct: int }
       then:
@@ -141,7 +147,11 @@ api:
             int p = (int) pct;
             if (p < 1) p = 1;
             if (p > 100) p = 100;
-            ble_queue_add(g_devices[room].cmd_brightness(p));
+            unified_gateway::run_midea(room, unified_gateway::CommandKind::kBrightness, p,
+                unified_gateway::Source::kHomeAssistant, [&] {
+                  ble_queue_add(g_devices[room].cmd_brightness(p));
+                  return true;
+                });
     - service: midea_color_temp
       variables: { room: int, kelvin: int }
       then:
@@ -150,7 +160,11 @@ api:
             int k = (int) kelvin;
             if (k < 2700) k = 2700;
             if (k > 6500) k = 6500;
-            ble_queue_add(g_devices[room].cmd_color_temp(k));
+            unified_gateway::run_midea(room, unified_gateway::CommandKind::kColorTemp, k,
+                unified_gateway::Source::kHomeAssistant, [&] {
+                  ble_queue_add(g_devices[room].cmd_color_temp(k));
+                  return true;
+                });
     - service: midea_scene
       variables: { room: int, scene: string }
       then:
@@ -172,26 +186,42 @@ api:
             int s = (int) speed;
             if (s < 1) s = 1;
             if (s > 6) s = 6;
-            ble_queue_add(is_on ? midea_fan_on(g_devices[room].mac_str(), s)
-                                : g_devices[room].cmd_fan_off());
+            unified_gateway::run_midea(room, unified_gateway::CommandKind::kFanSpeed, is_on ? s : 0,
+                unified_gateway::Source::kHomeAssistant, [&] {
+                  ble_queue_add(is_on ? midea_fan_on(g_devices[room].mac_str(), s)
+                                      : g_devices[room].cmd_fan_off());
+                  return true;
+                });
     - service: midea_fan_reverse
       variables: { room: int }
       then:
         - lambda: |-
             if (room < 0 || room >= DEVICE_COUNT) return;
-            ble_queue_add(midea_fan_reverse(g_devices[room].mac_str()));
+            unified_gateway::run_midea(room, unified_gateway::CommandKind::kFanReverse, 1,
+                unified_gateway::Source::kHomeAssistant, [&] {
+                  ble_queue_add(midea_fan_reverse(g_devices[room].mac_str()));
+                  return true;
+                });
     - service: midea_fan_nature
       variables: { room: int }
       then:
         - lambda: |-
             if (room < 0 || room >= DEVICE_COUNT) return;
-            ble_queue_add(midea_fan_nature(g_devices[room].mac_str()));
+            unified_gateway::run_midea(room, unified_gateway::CommandKind::kWindMode, 1,
+                unified_gateway::Source::kHomeAssistant, [&] {
+                  ble_queue_add(midea_fan_nature(g_devices[room].mac_str()));
+                  return true;
+                });
     - service: midea_fan_timer
       variables: { room: int, hours: int }
       then:
         - lambda: |-
             if (room < 0 || room >= DEVICE_COUNT || hours < 0 || hours > 6) return;
-            ble_queue_add(midea_fan_delay(g_devices[room].mac_str(), hours));
+            unified_gateway::run_midea(room, unified_gateway::CommandKind::kTimer, hours,
+                unified_gateway::Source::kHomeAssistant, [&] {
+                  ble_queue_add(midea_fan_delay(g_devices[room].mac_str(), hours));
+                  return true;
+                });
     # ---- 原始 PDU 透传 (兼容旧 HA 集成 esphome_xiaomi_mesh) ----
     # 集成传入纯 net_pdu，这里补 0x2A AD 头再交给 ble_tx
     - service: send_mesh_pdu
@@ -541,7 +571,11 @@ binary_sensor:
           - lambda: |-
               auto &d = g_devices[id(cur_room)]; d.fan_on = !d.fan_on;
               if (d.fan_speed < 1) d.fan_speed = 1;
-              ble_queue_add(d.fan_on ? d.cmd_fan_on() : d.cmd_fan_off());
+              unified_gateway::run_midea(id(cur_room), unified_gateway::CommandKind::kFanSpeed,
+                  d.fan_on ? d.fan_speed : 0, unified_gateway::Source::kPhysicalKey, [&] {
+                    ble_queue_add(d.fan_on ? d.cmd_fan_on() : d.cmd_fan_off());
+                    return true;
+                  });
               id(led_fb_color) = 3; id(led_fb_until) = millis() + 800;
       - timing:
           - ON for at most 0.5s
@@ -552,7 +586,11 @@ binary_sensor:
           - lambda: |-
               auto &d = g_devices[id(cur_room)]; d.light_on = !d.light_on;
               if (d.brightness < 1) d.brightness = 50;
-              ble_queue_add(d.light_on ? d.cmd_light_on() : d.cmd_light_off());
+              unified_gateway::run_midea(id(cur_room), unified_gateway::CommandKind::kPower,
+                  d.light_on ? 1 : 0, unified_gateway::Source::kPhysicalKey, [&] {
+                    ble_queue_add(d.light_on ? d.cmd_light_on() : d.cmd_light_off());
+                    return true;
+                  });
               id(led_fb_color) = 2; id(led_fb_until) = millis() + 800;
       - timing:
           - ON for at most 0.5s
@@ -586,7 +624,11 @@ binary_sensor:
           - lambda: |-
               auto &d = g_devices[id(cur_room)];
               d.color_temp = (d.color_temp >= 5000) ? 2700 : 6500;
-              ble_queue_add(d.cmd_color_temp(d.color_temp));
+              unified_gateway::run_midea(id(cur_room), unified_gateway::CommandKind::kColorTemp,
+                  d.color_temp, unified_gateway::Source::kPhysicalKey, [&] {
+                    ble_queue_add(d.cmd_color_temp(d.color_temp));
+                    return true;
+                  });
               id(led_fb_color) = 2; id(led_fb_until) = millis() + 800;
       - timing:
           - ON for at most 0.5s
@@ -596,7 +638,11 @@ binary_sensor:
               auto &d = g_devices[id(cur_room)];
               d.fan_speed = d.fan_speed >= 6 ? 1 : d.fan_speed + 1;
               d.fan_on = true;
-              ble_queue_add(d.cmd_fan_on());
+              unified_gateway::run_midea(id(cur_room), unified_gateway::CommandKind::kFanSpeed,
+                  d.fan_speed, unified_gateway::Source::kPhysicalKey, [&] {
+                    ble_queue_add(d.cmd_fan_on());
+                    return true;
+                  });
               id(led_fb_color) = 1; id(led_fb_until) = millis() + 800;
 {% endif %}
 

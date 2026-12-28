@@ -204,4 +204,13 @@ class Dispatcher {
   void *ctx_{nullptr};
 };
 
+// Validate against model capabilities, record desired state, then queue.
+// Execution stays with the protocol driver via Dispatcher handler.
+template <size_t kRegCapacity, size_t kQueueCapacity>
+inline bool submit_validated(Registry<kRegCapacity> &reg,
+                             Dispatcher<kQueueCapacity> &disp,
+                             const Command &cmd) {
+  return reg.apply_desired(cmd) && disp.submit(cmd);
+}
+
 }  // namespace unified_gateway

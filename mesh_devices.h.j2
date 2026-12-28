@@ -4,6 +4,7 @@
 //  改设备/密钥请编辑 devices.yaml 后重跑 python generate.py
 // =============================================================================
 #include "xiaomi_mesh.h"
+#include "unified_devices.h"
 
 struct MeshLight {
   const char *name;
@@ -35,14 +36,25 @@ inline xiaomi_mesh::MeshTX g_mesh;
 // 高层操作: 对指定灯发命令 (idx 从 0 开始)
 inline void mesh_onoff(int idx, bool on) {
   if (idx < 0 || idx >= MESH_LIGHT_COUNT) return;
-  mesh_send(on ? g_mesh.onoff(g_mesh_lights[idx].addr, true)
-               : g_mesh.onoff(g_mesh_lights[idx].addr, false));
+  unified_gateway::run_mesh(idx, unified_gateway::CommandKind::kPower, on ? 1 : 0,
+      unified_gateway::Source::kInternal, [&] {
+        mesh_send(g_mesh.onoff(g_mesh_lights[idx].addr, on));
+        return true;
+      });
 }
 inline void mesh_brightness(int idx, uint8_t pct) {
   if (idx < 0 || idx >= MESH_LIGHT_COUNT) return;
-  mesh_send(g_mesh.lightness(g_mesh_lights[idx].addr, pct));
+  unified_gateway::run_mesh(idx, unified_gateway::CommandKind::kBrightness, pct,
+      unified_gateway::Source::kInternal, [&] {
+        mesh_send(g_mesh.lightness(g_mesh_lights[idx].addr, pct));
+        return true;
+      });
 }
 inline void mesh_color_temp(int idx, uint16_t k) {
   if (idx < 0 || idx >= MESH_LIGHT_COUNT) return;
-  mesh_send(g_mesh.color_temp(g_mesh_lights[idx].addr, k));
+  unified_gateway::run_mesh(idx, unified_gateway::CommandKind::kColorTemp, k,
+      unified_gateway::Source::kInternal, [&] {
+        mesh_send(g_mesh.color_temp(g_mesh_lights[idx].addr, k));
+        return true;
+      });
 }

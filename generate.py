@@ -240,6 +240,8 @@ def main():
         'components/ble_tx/__init__.py',
         'components/ble_tx/ble_tx.cpp',
         'components/ble_tx/ble_tx.h',
+        'components/unified_gateway/unified_gateway.h',
+        'scripts/gen_unified_registry.py',
     )
     missing_files = [p for p in required_files if not os.path.isfile(p)]
     if missing_files:
@@ -287,7 +289,12 @@ def main():
         print(f"  generated {board['output']}  (name={board['name']}, friendly={board['friendly_name']}, "
               f"src_addr={board['src_addr']}, button={board['with_button']}, role={board.get('role','')})")
 
-    # 3.5) 统一设备注册表 (refactor): 增减风扇/小米灯只改 devices.yaml 条目
+    # 3.5) 统一核心头文件拷贝到根目录 (ESPHome includes 按文件名引用)
+    import shutil
+    shutil.copyfile('components/unified_gateway/unified_gateway.h',
+                    'unified_gateway.h')
+
+    # 3.6) 统一设备注册表 (refactor): 增减风扇/小米灯只改 devices.yaml 条目
     import importlib.util
     spec = importlib.util.spec_from_file_location(
         'gen_unified_registry', 'scripts/gen_unified_registry.py')
